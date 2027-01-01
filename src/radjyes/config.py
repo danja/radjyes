@@ -23,6 +23,7 @@ class Config:
 
     crossfade_seconds: float = 4
     section_seconds: float = 0  # 0 plays whole tracks
+    target_loudness: float = -18  # in LUFS. 0 leaves tracks as they are
     max_tempo_change_percent: float = 6  # 0 turns beat matching off
 
     host: str = "127.0.0.1"

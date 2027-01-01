@@ -20,8 +20,10 @@ CHANNELS = 2
 BYTES_PER_FRAME = CHANNELS * 4
 BYTES_PER_SECOND = SAMPLE_RATE * BYTES_PER_FRAME
 BLOCK_BYTES = BYTES_PER_SECOND // 10
+PEAK_CEILING_DB = -1
 
 PCM_FORMAT = ["-f", "f32le", "-ar", str(SAMPLE_RATE), "-ac", str(CHANNELS)]
+FFMPEG_MEASURE = ["ffmpeg", "-hide_banner", "-nostdin"]  # its results are log messages
 FFMPEG = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin"]
 
 
@@ -53,20 +55,27 @@ def decode(
     start: float = 0,
     seconds: float | None = None,
     tempo: TempoCurve = TempoCurve.steady(),
+    gain_db: float = 0,
 ) -> Iterator[bytes]:
     """Yield a file's audio, or part of it, as PCM blocks of a tenth of a second.
 
     `start` and `seconds` are in the file's own time. Changing the tempo leaves the
-    pitch alone.
+    pitch alone. Turning a file up doesn't push its peaks over the limit.
     """
-    stretch = []
+    filters = []
     if tempo != TempoCurve.steady():
-        stretch = ["-af", _stretch_filter(tempo)]
+        filters.append(_stretch_filter(tempo))
+    if gain_db:
+        filters.append(f"volume={gain_db:.2f}dB")
+    if gain_db > 0:
+        ceiling = 10 ** (PEAK_CEILING_DB / 20)
+        filters.append(f"alimiter=limit={ceiling:.4f}:level=false:latency=true")
+    effects = ["-af", ",".join(filters)] if filters else []
     section = ["-ss", f"{start:.3f}"] if start else []
     if seconds is not None:
         section += ["-t", f"{seconds:.3f}"]
     process = subprocess.Popen(
-        [*FFMPEG, *section, "-i", str(path), "-vn", *stretch, *PCM_FORMAT, "pipe:1"],
+        [*FFMPEG, *section, "-i", str(path), "-vn", *effects, *PCM_FORMAT, "pipe:1"],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
     )
     try:

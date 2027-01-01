@@ -14,7 +14,7 @@ starter_tracks = 5
 
 # Copy finished tracks to another machine over SSH, for a station there to play. For
 # example "server:radjyes/data/tracks". Empty for no copying.
-copy_to = ""
+copy_to = "hyperdata:radjyes/data/tracks"
 
 # Downloads that sound less like music than this, from 0 to 1, are rejected. On this
 # channel talk scores below 0.15 and music above 0.3. 0 lets everything through.
@@ -28,6 +28,9 @@ crossfade_seconds = 4
 # To hear just a random section of each track, set this to its length, say 10.
 # The crossfades come on top of that. 0 plays whole tracks.
 section_seconds = 0
+# How loud to make every track, in LUFS. Nearer 0 is louder, but quiet tracks can only
+# be turned up so far before their peaks suffer. 0 leaves every track as it is.
+target_loudness = -18
 # Tracks with a steady beat are mixed in time, by speeding the next one up or slowing
 # it down by up to this much. The pitch stays the same. 0 turns this off.
 max_tempo_change_percent = 6

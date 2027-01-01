@@ -1,4 +1,4 @@
-"""What the station deals in: channel videos, local tracks and their beats."""
+"""What the station deals in: channel videos, and local tracks and their sound."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,9 +29,24 @@ class BeatGrid:
 
 
 @dataclass(frozen=True)
+class Loudness:
+    lufs: float  # of the whole track
+    peak: float  # in dBFS
+
+
+@dataclass(frozen=True)
+class Analysis:
+    """What listening to a track shows. None for anything it doesn't have."""
+
+    beats: BeatGrid | None = None
+    loudness: Loudness | None = None
+
+
+@dataclass(frozen=True)
 class Track(Video):
     """A video whose audio has been downloaded."""
 
     path: Path
     duration: float | None = None
     beats: BeatGrid | None = None
+    loudness: Loudness | None = None

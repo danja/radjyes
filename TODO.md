@@ -24,6 +24,7 @@ These build on `DjMixer` in `mixer.py`.
 - [x] **Beat matching** during a transition.
   - [ ] Line up whole bars, not just beats. This needs the first beat of each bar.
   - [x] Ease the tempo back to normal after a transition.
+- [x] **Even loudness** between tracks.
 - [x] **Choose tracks that go together**, by leaning towards a similar tempo.
 
 ### Ideas, not decided
@@ -31,15 +32,15 @@ These build on `DjMixer` in `mixer.py`.
 - [ ] Mix whole tracks and short sections, for instance a burst of sections between
       full tracks.
 - [ ] Other transitions: cuts on the beat, filter sweeps, echo out.
-- [ ] Even out the loudness between tracks.
 
 ## Station
 
-- [ ] Try the player page in a real browser, and on a phone.
+- [ ] Try the player page on an actual phone. It works in desktop Chromium, including at
+      phone size.
 - [ ] Decide whether to include Shorts (`tabs` in `radjyes.toml`).
 - [ ] Decide whether to keep the station on while logged out (`loginctl enable-linger`).
 - [ ] **Move the station to the server** ("Playing on a server" in the README).
   - [x] Copy finished tracks across, and play them there without downloading.
-  - [ ] Install it on the server, and set `copy_to` at home.
+  - [x] Install it on the server, and set `copy_to` at home.
   - [ ] Decide between public and tailnet only. Public needs an nginx site and a
         certificate, and some tracks are covers that may need a licence.

@@ -1,7 +1,7 @@
 """The record of what has been downloaded, rejected, failed and played.
 
-Each finished track has a small JSON file beside it, with its title and beats. So the
-tracks directory is complete in itself: copied to another machine, it can be played
+Each finished track has a small JSON file beside it, with its title and analysis. So
+the tracks directory is complete in itself: copied to another machine, it can be played
 there.
 """
 
@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from radjyes.models import BeatGrid, Track, Video
+from radjyes.models import Analysis, BeatGrid, Loudness, Track, Video
 
 log = logging.getLogger(__name__)
 
@@ -29,12 +29,15 @@ CREATE TABLE IF NOT EXISTS tracks (
     added_at    REAL NOT NULL,
     last_played REAL
 );
--- One for each track that has been analysed. Empty values if it has no steady beat.
-CREATE TABLE IF NOT EXISTS beats (
+-- One for each track that has been analysed. Empty values for what it doesn't have.
+CREATE TABLE IF NOT EXISTS analysis (
     id    TEXT PRIMARY KEY,
     bpm   REAL,
-    first REAL
+    first REAL,
+    lufs  REAL,
+    peak  REAL
 );
+DROP TABLE IF EXISTS beats;  -- what came before it, easily worked out again
 -- Videos not to download: for good if rejected by a check, for a while if failed.
 CREATE TABLE IF NOT EXISTS skipped (
     id       TEXT PRIMARY KEY,
@@ -72,6 +75,7 @@ class Library:
         self.incoming_dir = data_dir / "incoming"
         self.tracks_dir.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._taken_in: dict[Path, int] = {}  # descriptions, and when they changed
         self._db = sqlite3.connect(data_dir / "library.db", check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._db.executescript(SCHEMA)
@@ -126,38 +130,46 @@ class Library:
     def tracks(self) -> list[Track]:
         """All tracks, least recently played first and unplayed before those."""
         rows = self._read(
-            "SELECT * FROM tracks LEFT JOIN beats USING (id)"
+            "SELECT * FROM tracks LEFT JOIN analysis USING (id)"
             " ORDER BY last_played NULLS FIRST, added_at"
         )
         return [self._track(row) for row in rows]
 
     def unanalysed(self) -> list[Track]:
-        """Tracks whose beats have not been looked for."""
+        """Tracks that have not been listened to yet."""
         rows = self._read(
-            "SELECT *, NULL AS bpm FROM tracks WHERE id NOT IN (SELECT id FROM beats)"
+            "SELECT * FROM tracks LEFT JOIN analysis USING (id)"
+            " WHERE id NOT IN (SELECT id FROM analysis)"
         )
         return [self._track(row) for row in rows]
 
-    def set_beats(self, track: Track, beats: BeatGrid | None) -> None:
-        self._write(
-            "INSERT OR REPLACE INTO beats (id, bpm, first) VALUES (?, ?, ?)",
-            (track.id, beats and beats.bpm, beats and beats.first),
+    def set_analysis(self, track: Track, analysis: Analysis) -> None:
+        self._save_analysis(track.id, analysis)
+        self._describe(
+            replace(track, beats=analysis.beats, loudness=analysis.loudness)
         )
-        self._describe(replace(track, beats=beats))
 
     def match_files(self) -> None:
-        """Take in tracks copied here from elsewhere, and forget any that have gone."""
+        """Take in tracks copied here from elsewhere, and forget any that have gone.
+
+        A description that has changed is taken in again.
+        """
         tracks = self.tracks()
         unfinished = {track.id for track in self.unanalysed()}
         for track in tracks:
             if not track.path.is_file():
                 self._write("DELETE FROM tracks WHERE id = ?", (track.id,))
+                self._taken_in.pop(_description(track.path), None)
             elif track.id not in unfinished and not _description(track.path).exists():
                 self._describe(track)
-        known = {_description(track.path) for track in tracks}
+        known = {track.id for track in tracks}
         for file in self.tracks_dir.glob("*.json"):
-            if file not in known:
-                self._take_in(file)
+            try:
+                changed = file.stat().st_mtime_ns
+                if self._taken_in.get(file) != changed and self._take_in(file, known):
+                    self._taken_in[file] = changed
+            except FileNotFoundError:
+                pass  # Removed just now.
 
     def count(self) -> int:
         return self._read("SELECT COUNT(*) AS n FROM tracks")[0]["n"]
@@ -171,8 +183,11 @@ class Library:
 
     def _track(self, row: sqlite3.Row) -> Track:
         beats = BeatGrid(row["bpm"], row["first"]) if row["bpm"] else None
+        loudness = None
+        if row["lufs"] is not None:
+            loudness = Loudness(row["lufs"], row["peak"])
         path = self.tracks_dir / row["filename"]
-        return Track(row["id"], row["title"], path, row["duration"], beats)
+        return Track(row["id"], row["title"], path, row["duration"], beats, loudness)
 
     def _describe(self, track: Track) -> None:
         """Write the file that goes beside a track."""
@@ -181,35 +196,57 @@ class Library:
             "title": track.title,
             "file": track.path.name,
             "duration": track.duration,
-            "beats": asdict(track.beats) if track.beats else None,
+            "beats": track.beats and asdict(track.beats),
+            "loudness": track.loudness and asdict(track.loudness),
         }
         file = _description(track.path)
         partial = file.with_name(f".{file.name}.partial")
         partial.write_text(json.dumps(description, indent=2, ensure_ascii=False) + "\n")
         partial.replace(file)
 
-    def _take_in(self, file: Path) -> None:
-        """Add a track that came with its description, if all of it is here."""
+    def _take_in(self, file: Path, known: set[str]) -> bool:
+        """Add or update a track from its description. False if it isn't all here."""
         try:
             d = json.loads(file.read_text())
             path = self.tracks_dir / Path(d["file"]).name
-            beats = BeatGrid(**d["beats"]) if d["beats"] else None
+            analysis = None
+            if "loudness" in d:  # It isn't if an older version did the analysis.
+                analysis = Analysis(
+                    d["beats"] and BeatGrid(**d["beats"]),
+                    d["loudness"] and Loudness(**d["loudness"]),
+                )
             row = (d["id"], d["title"], path.name, d["duration"], time.time())
         except (ValueError, KeyError, TypeError) as e:
             log.warning("ignoring %s: %r", file.name, e)
-            return
+            return True
         if not path.is_file():
-            return  # Probably still being copied.
+            return False  # Probably still being copied.
         self._write(
-            "INSERT OR REPLACE INTO tracks (id, title, filename, duration, added_at)"
-            " VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO tracks (id, title, filename, duration, added_at)"
+            " VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET"
+            " title = excluded.title, filename = excluded.filename,"
+            " duration = excluded.duration",
             row,
         )
+        if analysis:
+            self._save_analysis(d["id"], analysis)
+        if d["id"] not in known:
+            log.info("new track: %s", d["title"])
+        return True
+
+    def _save_analysis(self, id: str, analysis: Analysis) -> None:
+        beats, loudness = analysis.beats, analysis.loudness
         self._write(
-            "INSERT OR REPLACE INTO beats (id, bpm, first) VALUES (?, ?, ?)",
-            (d["id"], beats and beats.bpm, beats and beats.first),
+            "INSERT OR REPLACE INTO analysis (id, bpm, first, lufs, peak)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (
+                id,
+                beats and beats.bpm,
+                beats and beats.first,
+                loudness and loudness.lufs,
+                loudness and loudness.peak,
+            ),
         )
-        log.info("new track: %s", d["title"])
 
     def _skip(self, video: Video, reason: str, rejected: bool) -> None:
         self._write(

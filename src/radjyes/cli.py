@@ -14,8 +14,9 @@ from radjyes.cues import RandomSection, whole_track
 from radjyes.fetcher import Fetcher
 from radjyes.hub import Hub
 from radjyes.library import Library
+from radjyes.loudness import measure_loudness
 from radjyes.mixer import DjMixer
-from radjyes.models import Track
+from radjyes.models import Analysis, Track
 from radjyes.music import IsMusic
 from radjyes.selector import RandomSelector
 from radjyes.station import Station
@@ -86,6 +87,10 @@ def recheck(library: Library, checks: list[Check]) -> None:
             library.remove(track, str(e))
 
 
+def analyse(path: Path) -> Analysis:
+    return Analysis(find_beats(path), measure_loudness(path))
+
+
 def make_fetcher(config: Config, library: Library) -> Fetcher:
     copy_new = lambda: None
     if config.copy_to:
@@ -94,7 +99,7 @@ def make_fetcher(config: Config, library: Library) -> Fetcher:
         YouTubeChannel(config.channel, config.tabs),
         library,
         make_checks(config),
-        find_beats,
+        analyse,
         copy_new,
         interval_seconds=config.fetch_interval_minutes * 60,
         starter_tracks=config.starter_tracks,
@@ -108,7 +113,12 @@ def make_mixer(config: Config) -> DjMixer:
     cuer = whole_track
     if config.section_seconds:
         cuer = RandomSection(config.section_seconds + 2 * fade)
-    return DjMixer(fade, cuer, config.max_tempo_change_percent / 100)
+    return DjMixer(
+        fade,
+        cuer,
+        config.max_tempo_change_percent / 100,
+        config.target_loudness or None,
+    )
 
 
 def run_station(config: Config, library: Library, fetcher: Fetcher) -> None:

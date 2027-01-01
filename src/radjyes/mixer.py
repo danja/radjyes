@@ -22,6 +22,7 @@ from radjyes.audio import (
 )
 from radjyes.beats import match_rate
 from radjyes.cues import Cuer, whole_track
+from radjyes.loudness import gain_to_reach
 from radjyes.models import BeatGrid, Track
 from radjyes.tempo import TempoCurve
 
@@ -58,15 +59,21 @@ class DjMixer:
     """
 
     def __init__(
-        self, fade_seconds: float, cuer: Cuer = whole_track, max_tempo_change: float = 0
+        self,
+        fade_seconds: float,
+        cuer: Cuer = whole_track,
+        max_tempo_change: float = 0,
+        target_lufs: float | None = None,
     ):
         """
         fade_seconds: 0 joins tracks end to end.
         max_tempo_change: 0.06 allows 6% either way. 0 turns beat matching off.
+        target_lufs: how loud to make every track. None leaves them as they are.
         """
         self._fade_seconds = fade_seconds
         self._cuer = cuer
         self._max_tempo_change = max_tempo_change
+        self._target_lufs = target_lufs
 
     def mix(self, next_track: NextTrack) -> Iterator[Block]:
         last: _Deck | None = None
@@ -135,9 +142,12 @@ class DjMixer:
             )
         if matched:
             log.info("beat matching %s at %.1f bpm (x%.3f)", track.title, beats_in.bpm, rate)
+        gain = 0.0
+        if track.loudness and self._target_lufs is not None:
+            gain = gain_to_reach(self._target_lufs, track.loudness)
         return _Deck(
             track,
-            decode(track.path, cue.start, cue.seconds, tempo),
+            decode(track.path, cue.start, cue.seconds, tempo, gain),
             int(fade * SAMPLE_RATE) * BYTES_PER_FRAME,
             beats_in,
             beats_out,

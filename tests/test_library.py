@@ -1,9 +1,10 @@
+import json
 import shutil
 
 import pytest
 
 from radjyes.library import Library, track_filename
-from radjyes.models import BeatGrid, Video
+from radjyes.models import Analysis, BeatGrid, Loudness, Video
 from radjyes.selector import RandomSelector
 
 
@@ -60,7 +61,7 @@ def test_removed_tracks_stay_away_until_forgiven(library, make_tone):
 
 def finished(library, make_tone, id, beats=BeatGrid(120, 0.25)):
     track = library.add(Video(id, f"Title \u266b {id}"), make_tone(f"{id}.opus"), 0.5)
-    library.set_beats(track, beats)
+    library.set_analysis(track, Analysis(beats, Loudness(-20, -3)))
     return library.tracks()[-1]
 
 
@@ -71,8 +72,8 @@ def test_copied_tracks_are_taken_in_with_title_and_beats(library, make_tone, tmp
     for file in library.tracks_dir.iterdir():
         shutil.copy(file, other.tracks_dir)
     other.match_files()
-    copied = {t.id: (t.title, t.duration, t.beats, t.path.name) for t in other.tracks()}
-    assert copied == {t.id: (t.title, t.duration, t.beats, t.path.name) for t in (a, b)}
+    copied = {t.id: (t.title, t.duration, t.beats, t.loudness, t.path.name) for t in other.tracks()}
+    assert copied == {t.id: (t.title, t.duration, t.beats, t.loudness, t.path.name) for t in (a, b)}
     assert other.unanalysed() == []
 
     other.tracks()[0].path.unlink()
@@ -119,4 +120,35 @@ def test_station_on_air_picks_up_copied_tracks(library, make_tone, tmp_path):
         for file in library.tracks_dir.glob(f"*_{id}.*"):
             shutil.copy(file, other.tracks_dir)
         assert selector.next_track().id == id  # unplayed, so first in line
+    other.close()
+
+
+def test_changed_descriptions_are_taken_in_again(library, make_tone, tmp_path):
+    other = Library(tmp_path / "other")
+    track = finished(library, make_tone, "a", beats=None)
+    for file in library.tracks_dir.iterdir():
+        shutil.copy2(file, other.tracks_dir)
+    other.match_files()
+    other.mark_played(other.tracks()[0])
+    library.set_analysis(track, Analysis(BeatGrid(99, 0.1), Loudness(-9, 0)))
+    shutil.copy2(track.path.with_suffix(".json"), other.tracks_dir)
+    other.match_files()
+    updated = other.tracks()[0]
+    assert (updated.beats, updated.loudness) == (BeatGrid(99, 0.1), Loudness(-9, 0))
+    assert other._read("SELECT last_played FROM tracks")[0]["last_played"]
+    other.close()
+
+
+def test_analysis_by_an_older_version_is_done_again(library, make_tone, tmp_path):
+    finished(library, make_tone, "a")
+    other = Library(tmp_path / "other")
+    for file in library.tracks_dir.iterdir():
+        text = file.read_bytes()
+        if file.suffix == ".json":
+            old = json.loads(text)
+            del old["loudness"]
+            text = json.dumps(old).encode()
+        (other.tracks_dir / file.name).write_bytes(text)
+    other.match_files()
+    assert [track.id for track in other.unanalysed()] == ["a"]
     other.close()

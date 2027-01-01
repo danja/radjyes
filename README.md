@@ -52,6 +52,12 @@ next track leans towards ones that do.
 
 Set `max_tempo_change_percent` to allow more or less, or to 0 to turn it off.
 
+### Even loudness
+
+Every track is brought to about the same loudness, -18 LUFS, by turning it up or down as
+a whole. Quiet tracks with high peaks are turned up through a limiter, and only so far.
+Set `target_loudness` to change the level, or to 0 to leave tracks as they are.
+
 ### Only music
 
 Each download is scored by how much it sounds like music, and rejected if the score is
@@ -122,6 +128,21 @@ To copy everything at once, run `uv run radjyes copy`.
 Nothing is ever deleted from the server. To remove a track there, delete its audio file
 and the `.json` file beside it, at home as well or it will be copied again.
 
+#### Updating the server
+
+Push the changes from home, then:
+
+```sh
+ssh server 'cd radjyes && git pull && ~/.local/bin/uv sync --no-dev && systemctl --user restart radjyes-server'
+```
+
+This interrupts the stream for a few seconds. The tracks and the database are not in
+git, so they stay as they are. To see how it is getting on:
+
+```sh
+ssh server 'journalctl --user -u radjyes-server -n 20'
+```
+
 ### When downloads stop working
 
 YouTube changes often, and yt-dlp has to keep up. Update it, then restart the
@@ -137,8 +158,8 @@ Downloads go in `data/tracks`, named by title and video id, for example
 `slow-gel_TG4ajWYB0CM.opus`. They are kept in the format YouTube supplies, without
 re-encoding.
 
-Beside each is a `.json` file with its title, length and beats, so that the directory
-can be copied to another machine and played there.
+Beside each is a `.json` file with its title, length, beats and loudness, so that the
+directory can be copied to another machine and played there.
 
 `data/library.db` records what has been downloaded, played, rejected or failed.
 If you delete a track's file it is forgotten at the next restart, and may be
@@ -158,6 +179,7 @@ youtube -> fetcher -> checks -> library -> selector -> mixer (with cues) -> stat
 | `music.py`    | Scores how much a track sounds like music                   |
 | `beats.py`    | Finds tempo and beats                                       |
 | `copier.py`   | Copies tracks to another machine                            |
+| `loudness.py` | Measures loudness, and works out how much to adjust it      |
 | `library.py`  | Keeps the files and the database                            |
 | `selector.py` | Chooses the next track, favouring those not heard lately    |
 | `cues.py`     | Decides which part of a track to play                       |

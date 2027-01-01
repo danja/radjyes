@@ -11,7 +11,7 @@ from typing import Protocol
 from radjyes.audio import probe_audio_duration
 from radjyes.checks import Check, Rejected
 from radjyes.library import Library
-from radjyes.models import BeatGrid, Track, Video
+from radjyes.models import Analysis, Track, Video
 from radjyes.youtube import YouTubeError
 
 log = logging.getLogger(__name__)
@@ -30,7 +30,7 @@ class Fetcher:
         source: Source,
         library: Library,
         checks: Sequence[Check],
-        find_beats: Callable[[Path], BeatGrid | None],
+        analyse: Callable[[Path], Analysis],
         copy_new: Callable[[], object] = lambda: None,
         *,
         interval_seconds: float,
@@ -41,7 +41,7 @@ class Fetcher:
         self._source = source
         self._library = library
         self._checks = checks
-        self._find_beats = find_beats
+        self._analyse = analyse
         self._copy_new = copy_new
         self._interval = interval_seconds
         self._starter_tracks = starter_tracks
@@ -93,16 +93,20 @@ class Fetcher:
         return self._library.add(video, file, candidate.duration)
 
     def analyse_new(self) -> None:
-        """Find the beats of any tracks where that hasn't been done."""
+        """Listen to any tracks where that hasn't been done."""
         for track in self._library.unanalysed():
             try:
-                beats = self._find_beats(track.path)
+                analysis = self._analyse(track.path)
             except Exception:
                 log.exception("could not analyse %s", track.path.name)
-                beats = None
-            self._library.set_beats(track, beats)
-            tempo = f"{beats.bpm:.1f} bpm" if beats else "no steady beat"
-            log.info("analysed %s: %s", track.title, tempo)
+                analysis = Analysis()
+            self._library.set_analysis(track, analysis)
+            beats, loudness = analysis.beats, analysis.loudness
+            log.info(
+                "analysed %s: %s, %s", track.title,
+                f"{beats.bpm:.1f} bpm" if beats else "no steady beat",
+                f"{loudness.lufs:.1f} LUFS" if loudness else "loudness unknown",
+            )
 
     def _pick(self) -> Video | None:
         self._refresh_catalogue()

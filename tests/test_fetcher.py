@@ -4,7 +4,7 @@ import pytest
 
 from radjyes.checks import HasAudio, Rejected
 from radjyes.fetcher import Fetcher
-from radjyes.models import BeatGrid, Video
+from radjyes.models import Analysis, BeatGrid, Video
 from radjyes.youtube import YouTubeError
 
 
@@ -24,9 +24,9 @@ class FakeSource:
         return shutil.copy(self.files[video.id], directory / f"{video.id}.opus")
 
 
-def make_fetcher(source, library, checks=None, find_beats=lambda path: None):
+def make_fetcher(source, library, checks=None, analyse=lambda path: Analysis()):
     return Fetcher(
-        source, library, [HasAudio()] if checks is None else checks, find_beats,
+        source, library, [HasAudio()] if checks is None else checks, analyse,
         interval_seconds=1, starter_tracks=1,
         catalogue_refresh_seconds=3600, retry_failed_seconds=3600,
     )
@@ -84,14 +84,14 @@ def test_extra_checks_can_reject(library, make_tone):
 def test_each_track_is_analysed_once_even_if_that_fails(library, make_tone):
     calls = []
 
-    def find_beats(path):
+    def analyse(path):
         calls.append(path.name[0])
         if path.name.startswith("title-b"):
             raise ValueError("odd file")
-        return BeatGrid(120, 0.25)
+        return Analysis(BeatGrid(120, 0.25))
 
     tone = make_tone()
-    fetcher = make_fetcher(FakeSource({"a": tone, "b": tone}), library, None, find_beats)
+    fetcher = make_fetcher(FakeSource({"a": tone, "b": tone}), library, None, analyse)
     fetcher.fetch_one()
     fetcher.fetch_one()
     fetcher.analyse_new()

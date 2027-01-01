@@ -7,7 +7,7 @@ from radjyes.audio import BYTES_PER_SECOND, load_mono
 from radjyes.beats import SAMPLE_RATE, beats_in, find_beats, match_rate
 from radjyes.library import Library
 from radjyes.mixer import DjMixer
-from radjyes.models import BeatGrid, Track, Video
+from radjyes.models import Analysis, BeatGrid, Track, Video
 from radjyes.selector import RandomSelector
 
 
@@ -140,7 +140,7 @@ def test_tempo_is_left_alone_when_too_different(drum_track):
 def test_selector_leans_towards_matching_tempos(library, make_tone):
     for n in range(20):
         track = library.add(Video(str(n), str(n)), make_tone(f"{n}.opus"), 0.5)
-        library.set_beats(track, BeatGrid(120 if n % 2 else 97, 0))
+        library.set_analysis(track, Analysis(BeatGrid(120 if n % 2 else 97, 0)))
     selector = RandomSelector(library, max_tempo_change=0.06)
     played = [selector.next_track(120) for _ in range(600)]
     matching = sum(track.beats.bpm == 120 for track in played) / len(played)
