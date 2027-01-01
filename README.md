@@ -35,18 +35,23 @@ uv run radjyes fetch 20
 
 Settings are in `radjyes.toml`. Restart the station after changing them.
 
-### Short sections
+### Snippets
 
-To hear a random section of each track instead of the whole thing, set
-`section_seconds` in `radjyes.toml`. With 10, each track plays for 10 seconds on its
-own, plus a crossfade at either end. Very quiet passages are avoided where possible.
+Between whole tracks the station plays a burst of snippets: random parts of random
+tracks, of random lengths. About half are cut straight in, and the rest are blended
+quickly or faded in slowly. They start on a beat where the track has one, and avoid very
+quiet passages where possible.
+
+`burst_snippets` sets how many there are in a burst, and `snippet_seconds` how long they
+are. Set `whole_tracks` to `false` for nothing but snippets, or `burst_snippets` to
+`[0, 0]` for none. On a server, these are in `deploy/server.toml`.
 
 ### Beat matching
 
 Each track is analysed for a steady tempo. Where the next track's tempo is within 6%
 of the current one (or of half or double it), it is played at the current tempo and
 the beats are lined up during the crossfade. Over the next 20 seconds it eases back to
-its own tempo. Short sections are over too soon for that, so they keep the tempo they
+its own tempo. Snippets are over too soon for that, so they keep the tempo they
 came in with. Tracks that don't match are crossfaded as they are, and the choice of the
 next track leans towards ones that do.
 
@@ -128,9 +133,23 @@ To copy everything at once, run `uv run radjyes copy`.
 Nothing is ever deleted from the server. To remove a track there, delete its audio file
 and the `.json` file beside it, at home as well or it will be copied again.
 
+#### Making it public
+
+With nginx, the radio can be at `/radio/` on an existing site:
+
+1. Copy `deploy/nginx/radjyes-limits.conf` to `/etc/nginx/conf.d/` and
+   `deploy/nginx/radjyes.conf` to `/etc/nginx/snippets/`.
+2. Add `include snippets/radjyes.conf;` to the site's `server` block.
+3. Run `sudo nginx -t && sudo systemctl reload nginx`.
+
+Each address can have 4 streams at once. The total is `max_listeners` in
+`deploy/server.toml`. At 192 kbps, every listener takes about 2 GB a day if they listen
+nonstop.
+
 #### Updating the server
 
-Push the changes from home, then:
+Push the changes from home, then run this there. On the server itself, run what is in
+the quotes as the user that owns the project, not as root.
 
 ```sh
 ssh server 'cd radjyes && git pull && ~/.local/bin/uv sync --no-dev && systemctl --user restart radjyes-server'
@@ -168,7 +187,7 @@ downloaded again. Don't rename the files, as that looks like a deletion.
 ## How it fits together
 
 ```
-youtube -> fetcher -> checks -> library -> selector -> mixer (with cues) -> station -> hub -> web
+youtube -> fetcher -> checks -> library -> programme (selector, cues) -> mixer -> station -> hub -> web
 ```
 
 | Module        | Job                                                         |
@@ -182,7 +201,8 @@ youtube -> fetcher -> checks -> library -> selector -> mixer (with cues) -> stat
 | `loudness.py` | Measures loudness, and works out how much to adjust it      |
 | `library.py`  | Keeps the files and the database                            |
 | `selector.py` | Chooses the next track, favouring those not heard lately    |
-| `cues.py`     | Decides which part of a track to play                       |
+| `programme.py`| Decides what to play: whole tracks and bursts of snippets   |
+| `cues.py`     | Finds good snippets of a track                              |
 | `tempo.py`    | Describes how a track's speed changes as it plays           |
 | `mixer.py`    | Beat matches and crossfades tracks into continuous audio    |
 | `audio.py`    | Runs ffmpeg for probing, decoding and encoding              |
@@ -199,10 +219,11 @@ Planned features are in [TODO.md](TODO.md).
 `Rejected`, and add it to `make_checks()` in `cli.py`.
 
 **Another way of mixing.** Extend `DjMixer` in `mixer.py`, or write another mixer and
-use it in `make_mixer()` in `cli.py`. A mixer pulls tracks whenever it likes and yields
+use it in `make_mixer()` in `cli.py`. A mixer pulls cues whenever it likes and yields
 audio, all of it 48 kHz stereo 32 bit float.
 
-**Another way of choosing tracks, or parts of them.** See `selector.py` and `cues.py`.
+**Another kind of programme.** See `programme.py`, which yields cues: a track, which part
+of it to play, and how long to fade it in.
 
 ## Tests
 

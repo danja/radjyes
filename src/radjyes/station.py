@@ -7,7 +7,7 @@ from collections import deque
 
 from radjyes.audio import BYTES_PER_SECOND, Mp3Encoder
 from radjyes.hub import Hub
-from radjyes.mixer import Mixer, NextTrack
+from radjyes.mixer import Mixer, NextCue
 from radjyes.models import Track
 
 log = logging.getLogger(__name__)
@@ -20,7 +20,7 @@ class Station:
     def __init__(
         self,
         mixer: Mixer,
-        next_track: NextTrack,
+        next_cue: NextCue,
         hub: Hub,
         bitrate_kbps: int,
         listener_delay: float = 0,
@@ -30,7 +30,7 @@ class Station:
         tracks are shown when they are heard.
         """
         self._mixer = mixer
-        self._next_track = next_track
+        self._next_cue = next_cue
         self._hub = hub
         self._bitrate_kbps = bitrate_kbps
         self._listener_delay = listener_delay
@@ -66,7 +66,7 @@ class Station:
         encoder = Mp3Encoder(self._bitrate_kbps)
         publisher = threading.Thread(target=self._publish, args=(encoder,), daemon=True)
         publisher.start()
-        blocks = self._mixer.mix(self._next_track)
+        blocks = self._mixer.mix(self._next_cue)
         try:
             due = time.monotonic()
             for block in blocks:

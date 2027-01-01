@@ -10,24 +10,29 @@ data_dir = "data"
 # How often to download another random video, in minutes.
 fetch_interval_minutes = 15
 # Until the library holds this many tracks, download every 30 seconds instead.
-starter_tracks = 5
+starter_tracks = 50
 
 # Copy finished tracks to another machine over SSH, for a station there to play. For
 # example "server:radjyes/data/tracks". Empty for no copying.
 copy_to = "hyperdata:radjyes/data/tracks"
 
 # Downloads that sound less like music than this, from 0 to 1, are rejected. On this
-# channel talk scores below 0.15 and music above 0.3. 0 lets everything through.
-min_music = 0.25
+# channel most talk scores below 0.12, most music above 0.3, and noisier pieces can come
+# in between. 0 lets everything through.
+min_music = 0.12
 # Video ids to accept whatever they sound like. To see what has been rejected, run
 # "radjyes rejected".
-accept = []
+accept = ["UP6oVl9cxYc"]  # 2026-08-29 (junction)
 
 # How long each track takes to fade into the next. 0 joins them end to end.
 crossfade_seconds = 4
-# To hear just a random section of each track, set this to its length, say 10.
-# The crossfades come on top of that. 0 plays whole tracks.
-section_seconds = 0
+# Between whole tracks, play a burst of snippets from random places in random tracks.
+# This is the fewest and the most of them. [0, 0] for none.
+burst_snippets = [4, 12]
+# The shortest and the longest, in seconds.
+snippet_seconds = [3, 15]
+# Set this to false to play nothing but snippets.
+whole_tracks = true
 # How loud to make every track, in LUFS. Nearer 0 is louder, but quiet tracks can only
 # be turned up so far before their peaks suffer. 0 leaves every track as it is.
 target_loudness = -18

@@ -5,6 +5,7 @@ import pytest
 
 from radjyes.audio import BYTES_PER_SECOND, load_mono
 from radjyes.beats import SAMPLE_RATE, beats_in, find_beats, match_rate
+from radjyes.cues import Cue
 from radjyes.library import Library
 from radjyes.mixer import DjMixer
 from radjyes.models import Analysis, BeatGrid, Track, Video
@@ -25,10 +26,10 @@ def drum_loop(bpm, first, seconds=30):
     return samples.astype("<f4")
 
 
-def mix(next_track):
+def mix(next_cue):
     """What the mixer plays until it runs out of tracks, as mono samples."""
     pcm = b""
-    for block in DjMixer(4, max_tempo_change=0.06).mix(next_track):
+    for block in DjMixer(4, max_tempo_change=0.06).mix(next_cue):
         if block.track is None:
             break
         pcm += block.pcm
@@ -94,18 +95,27 @@ def test_match_rate():
 
 @pytest.mark.parametrize(("bpm", "first"), [(120, 0.31), (114, 0.1), (125, 0.44)])
 def test_short_tracks_keep_the_same_beat_throughout(drum_track, bpm, first):
+    fade = 4
     # Too short to ease back to their own tempo.
     a, b = drum_track("a", 120, 0.15, 27), drum_track("b", bpm, first, 27)
     queue = iter([a, b, None])
     asked = []
 
-    def next_track(bpm):
+    def next_cue(bpm):
         asked.append(bpm)
-        return next(queue)
+        track = next(queue)
+        return track and Cue(track, fade_seconds=fade)
 
-    mono = mix(next_track)
+    mono = mix(next_cue)
     assert asked == [None, pytest.approx(120, abs=0.05), pytest.approx(120, abs=0.05)]
     assert gap_between_beats(mono, (0, 22), (28, 48), 120) < 0.02
+
+
+def test_cuts_land_on_the_beat(drum_track):
+    a, b = drum_track("a", 120, 0.15, 20), drum_track("b", 125, 0.44, 20)
+    queue = iter([Cue(a), Cue(b, start=3.3, seconds=16, fade_seconds=0.02), None])
+    mono = mix(lambda bpm: next(queue))
+    assert gap_between_beats(mono, (0, 18), (21, 34), 120) < 0.02
 
 
 def test_tempo_eases_back_and_the_next_track_still_matches(drum_track):
@@ -114,12 +124,14 @@ def test_tempo_eases_back_and_the_next_track_still_matches(drum_track):
     c = drum_track("c", 130, 0.2, 27)
     queue = iter([a, b, c, None])
     asked = []
+    fade = 4
 
-    def next_track(bpm):
+    def next_cue(bpm):
         asked.append(bpm)
-        return next(queue)
+        track = next(queue)
+        return track and Cue(track, fade_seconds=fade)
 
-    mono = mix(next_track)
+    mono = mix(next_cue)
     assert asked == [None] + [pytest.approx(bpm, abs=0.05) for bpm in (120, 126, 126)]
     # a runs to 20 with b joining at 16. b is easing from 20 to 41, and c joins at 73.
     assert beats_in(mono[: 15 * SAMPLE_RATE]).bpm == pytest.approx(120, abs=0.2)
@@ -128,7 +140,7 @@ def test_tempo_eases_back_and_the_next_track_still_matches(drum_track):
 
 def test_tempo_is_left_alone_when_too_different(drum_track):
     a, b = drum_track("a", 120, 0.15, 12), drum_track("b", 100, 0.1, 12)
-    queue = iter([a, b, None])
+    queue = iter([Cue(a, fade_seconds=2), Cue(b, fade_seconds=2), None])
     seconds = 0
     for block in DjMixer(2, max_tempo_change=0.06).mix(lambda bpm: next(queue)):
         if block.track is None:

@@ -18,8 +18,8 @@ Planned features and tasks. The README describes the modules mentioned here.
 These build on `DjMixer` in `mixer.py`.
 
 - [x] **Crossfade** between tracks, in place of playing them end to end.
-- [x] **Short sections.** Option to play a random section of a track, say 10 seconds,
-      before transitioning to another one (`section_seconds` in `radjyes.toml`).
+- [x] **Snippets.** Bursts of short random parts of tracks between whole ones, with cuts
+      on the beat, quick blends and slow fades.
 - [x] **Tempo adjustment** towards the current track, without changing the pitch.
 - [x] **Beat matching** during a transition.
   - [ ] Line up whole bars, not just beats. This needs the first beat of each bar.
@@ -29,9 +29,9 @@ These build on `DjMixer` in `mixer.py`.
 
 ### Ideas, not decided
 
-- [ ] Mix whole tracks and short sections, for instance a burst of sections between
-      full tracks.
-- [ ] Other transitions: cuts on the beat, filter sweeps, echo out.
+- [ ] Layer two or three snippets on top of each other.
+- [ ] Treat snippets: reversed, at half speed, stuttering, or with an echo.
+- [ ] Other transitions: filter sweeps, echo out.
 
 ## Station
 
@@ -39,8 +39,7 @@ These build on `DjMixer` in `mixer.py`.
       phone size.
 - [ ] Decide whether to include Shorts (`tabs` in `radjyes.toml`).
 - [ ] Decide whether to keep the station on while logged out (`loginctl enable-linger`).
-- [ ] **Move the station to the server** ("Playing on a server" in the README).
-  - [x] Copy finished tracks across, and play them there without downloading.
-  - [x] Install it on the server, and set `copy_to` at home.
-  - [ ] Decide between public and tailnet only. Public needs an nginx site and a
-        certificate, and some tracks are covers that may need a licence.
+- [x] **Move the station to the server**, copying finished tracks across.
+- [x] **Make it public**, at <https://danny.ayers.name/radio/>.
+  - [ ] A way to keep chosen tracks off the public station, such as covers that may need
+        a licence.

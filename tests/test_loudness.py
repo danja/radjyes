@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from radjyes.audio import decode
+from radjyes.cues import Cue
 from radjyes.loudness import gain_to_reach, measure_loudness
 from radjyes.mixer import DjMixer
 from radjyes.models import Loudness, Track
@@ -45,7 +46,7 @@ def test_mixer_evens_out_loudness(noise):
     assert loud.loudness.lufs - quiet.loudness.lufs > 20
     levels = {}
     for target in (None, -20):
-        queue = iter([loud, quiet, None])
+        queue = iter([Cue(loud), Cue(quiet), None])
         parts = {"loud": [], "quiet": []}
         for block in DjMixer(0, target_lufs=target).mix(lambda bpm: next(queue)):
             if block.track is None:

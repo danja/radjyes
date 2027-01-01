@@ -1,7 +1,6 @@
-"""Decides which part of a track gets played."""
+"""Describes a stretch of a track to play, and finds good ones."""
 
 import random
-from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -11,41 +10,53 @@ from radjyes.models import Track
 
 ATTEMPTS = 5
 QUIET_DBFS = -45
+QUIET_BELOW_TRACK_DB = 20
+# Start this long before a beat, so as not to miss the front of it.
+LEAD_SECONDS = 0.03
 
 
 @dataclass(frozen=True)
 class Cue:
-    """Where to start, and how long to play. None means to the end."""
+    """What to play of a track, and how to bring it in."""
 
+    track: Track
     start: float = 0
-    seconds: float | None = None
+    seconds: float | None = None  # None for all the rest of it
+    fade_seconds: float = 0
 
 
-Cuer = Callable[[Track], Cue]
+def snippet(track: Track, seconds: float, fade_seconds: float) -> Cue:
+    """A random part of the track, avoiding quiet passages if it can.
+
+    It starts on a beat and lasts for whole beats, if the track has them. The fade
+    comes on top of the length. All of the track, if it is too short to choose from.
+    """
+    if track.beats:
+        seconds = max(1, round(seconds / track.beats.period)) * track.beats.period
+    seconds += fade_seconds
+    if track.duration is None or track.duration <= seconds:
+        return Cue(track, fade_seconds=fade_seconds)
+
+    quiet = track.loudness.lufs - QUIET_BELOW_TRACK_DB if track.loudness else QUIET_DBFS
+    best, best_level = None, 0.0
+    for _ in range(ATTEMPTS):
+        start = _on_beat(track, random.uniform(0, track.duration - seconds))
+        cue = Cue(track, start, seconds, fade_seconds)
+        level = quietest_second(b"".join(decode(track.path, start, seconds)))
+        if best is None or level > best_level:
+            best, best_level = cue, level
+        if level >= quiet:
+            break
+    return best
 
 
-def whole_track(track: Track) -> Cue:
-    return Cue()
-
-
-class RandomSection:
-    """Picks a random part of the track, avoiding quiet passages if it can."""
-
-    def __init__(self, seconds: float):
-        self._seconds = seconds
-
-    def __call__(self, track: Track) -> Cue:
-        if track.duration is None or track.duration <= self._seconds:
-            return whole_track(track)
-        best, best_level = None, 0.0
-        for _ in range(ATTEMPTS):
-            cue = Cue(random.uniform(0, track.duration - self._seconds), self._seconds)
-            level = quietest_second(b"".join(decode(track.path, cue.start, cue.seconds)))
-            if best is None or level > best_level:
-                best, best_level = cue, level
-            if level >= QUIET_DBFS:
-                break
-        return best
+def _on_beat(track: Track, time: float) -> float:
+    """The last beat before a time, or else the first beat, less the lead."""
+    if track.beats is None:
+        return time
+    first, period = track.beats.first, track.beats.period
+    start = first + (time - first) // period * period - LEAD_SECONDS
+    return start if start >= 0 else start + period
 
 
 def quietest_second(pcm: bytes) -> float:

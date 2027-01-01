@@ -18,11 +18,13 @@ class Config:
 
     copy_to: str = ""  # where to, as for rsync
 
-    min_music: float = 0.25
+    min_music: float = 0.12
     accept: tuple[str, ...] = ()
 
     crossfade_seconds: float = 4
-    section_seconds: float = 0  # 0 plays whole tracks
+    whole_tracks: bool = True
+    burst_snippets: tuple[int, int] = (0, 0)  # fewest and most
+    snippet_seconds: tuple[float, float] = (3, 15)  # shortest and longest
     target_loudness: float = -18  # in LUFS. 0 leaves tracks as they are
     max_tempo_change_percent: float = 6  # 0 turns beat matching off
 
@@ -39,10 +41,14 @@ def load_config(path: Path) -> Config:
     unknown = values.keys() - {f.name for f in fields(Config)}
     if unknown:
         raise ValueError(f"unknown settings in {path}: {', '.join(sorted(unknown))}")
-    for name in ("tabs", "accept"):
+    for name in ("burst_snippets", "snippet_seconds"):
+        low, high = values.get(name, (0, 0))
+        if not 0 <= low <= high:
+            raise ValueError(f"{name} must be a range, such as [3, 15]")
+    for name in ("tabs", "accept", "burst_snippets", "snippet_seconds"):
         if name in values:
             values[name] = tuple(values[name])
-    for name in ("crossfade_seconds", "section_seconds", "max_tempo_change_percent"):
+    for name in ("crossfade_seconds", "max_tempo_change_percent"):
         if values.get(name, 0) < 0:
             raise ValueError(f"{name} cannot be negative")
     values["data_dir"] = path.resolve().parent / values.get("data_dir", Config.data_dir)

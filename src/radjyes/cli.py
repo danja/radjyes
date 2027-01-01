@@ -10,7 +10,6 @@ from radjyes.beats import find_beats
 from radjyes.checks import Check, HasAudio, Rejected
 from radjyes.config import Config, load_config
 from radjyes.copier import Copier
-from radjyes.cues import RandomSection, whole_track
 from radjyes.fetcher import Fetcher
 from radjyes.hub import Hub
 from radjyes.library import Library
@@ -18,6 +17,7 @@ from radjyes.loudness import measure_loudness
 from radjyes.mixer import DjMixer
 from radjyes.models import Analysis, Track
 from radjyes.music import IsMusic
+from radjyes.programme import BLEND_SECONDS, Programme
 from radjyes.selector import RandomSelector
 from radjyes.station import Station
 from radjyes.web import WebServer
@@ -108,14 +108,19 @@ def make_fetcher(config: Config, library: Library) -> Fetcher:
     )
 
 
+def make_programme(config: Config, library: Library) -> Programme:
+    return Programme(
+        RandomSelector(library, config.max_tempo_change_percent / 100),
+        config.crossfade_seconds,
+        config.whole_tracks,
+        config.burst_snippets,
+        config.snippet_seconds,
+    )
+
+
 def make_mixer(config: Config) -> DjMixer:
-    fade = config.crossfade_seconds
-    cuer = whole_track
-    if config.section_seconds:
-        cuer = RandomSection(config.section_seconds + 2 * fade)
     return DjMixer(
-        fade,
-        cuer,
+        max(config.crossfade_seconds, BLEND_SECONDS),
         config.max_tempo_change_percent / 100,
         config.target_loudness or None,
     )
@@ -124,10 +129,9 @@ def make_mixer(config: Config) -> DjMixer:
 def run_station(config: Config, library: Library, fetcher: Fetcher) -> None:
     stream_rate = config.bitrate_kbps * 1000 // 8
     hub = Hub(stream_rate * BURST_SECONDS, stream_rate * MAX_LAG_SECONDS)
-    selector = RandomSelector(library, config.max_tempo_change_percent / 100)
     station = Station(
         make_mixer(config),
-        selector.next_track,
+        make_programme(config, library).next_cue,
         hub,
         config.bitrate_kbps,
         listener_delay=BURST_SECONDS,

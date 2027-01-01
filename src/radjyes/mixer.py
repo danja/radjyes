@@ -1,6 +1,6 @@
-"""Turns a succession of tracks into one continuous flow of PCM.
+"""Turns a succession of cues into one continuous flow of PCM.
 
-A mixer pulls tracks when it wants them, and owns how they are joined.
+A mixer pulls cues when it wants them, and owns how they are joined.
 """
 
 import logging
@@ -20,8 +20,8 @@ from radjyes.audio import (
     decode,
     silence,
 )
-from radjyes.beats import match_rate
-from radjyes.cues import Cuer, whole_track
+from radjyes.beats import MIN_BPM, match_rate
+from radjyes.cues import Cue
 from radjyes.loudness import gain_to_reach
 from radjyes.models import BeatGrid, Track
 from radjyes.tempo import TempoCurve
@@ -29,11 +29,12 @@ from radjyes.tempo import TempoCurve
 log = logging.getLogger(__name__)
 
 EASE_SECONDS = 20
+LONGEST_BEAT = 60 / MIN_BPM
 # Too small a difference to hear the beats part during a crossfade.
 NEGLIGIBLE_CHANGE = 0.0005
 
 # Given the tempo now playing, if there is one, so that the choice can suit it.
-NextTrack = Callable[[float | None], Track | None]
+NextCue = Callable[[float | None], Cue | None]
 
 
 @dataclass(frozen=True)
@@ -45,7 +46,7 @@ class Block:
 
 
 class Mixer(Protocol):
-    def mix(self, next_track: NextTrack) -> Iterator[Block]:
+    def mix(self, next_cue: NextCue) -> Iterator[Block]:
         """Yield audio for ever. Yield silence if there is nothing to play."""
 
 
@@ -60,29 +61,28 @@ class DjMixer:
 
     def __init__(
         self,
-        fade_seconds: float,
-        cuer: Cuer = whole_track,
+        longest_fade: float,
         max_tempo_change: float = 0,
         target_lufs: float | None = None,
     ):
         """
-        fade_seconds: 0 joins tracks end to end.
+        longest_fade: the longest that any cue will ask for, in seconds.
         max_tempo_change: 0.06 allows 6% either way. 0 turns beat matching off.
         target_lufs: how loud to make every track. None leaves them as they are.
         """
-        self._fade_seconds = fade_seconds
-        self._cuer = cuer
+        # Room for the fade, and for it to start up to a beat early.
+        self._hold_bytes = int((longest_fade + LONGEST_BEAT) * SAMPLE_RATE) * BYTES_PER_FRAME
         self._max_tempo_change = max_tempo_change
         self._target_lufs = target_lufs
 
-    def mix(self, next_track: NextTrack) -> Iterator[Block]:
+    def mix(self, next_cue: NextCue) -> Iterator[Block]:
         last: _Deck | None = None
         # The end of the last track, held back until there is one to fade it into.
         tail = b""
         while True:
             bpm = last.beats_out.bpm if last and last.beats_out else None
-            track = next_track(bpm)
-            deck = self._load(track, bpm) if track else None
+            cue = next_cue(bpm)
+            deck = self._load(cue, bpm) if cue else None
             head = deck.read_head() if deck else b""
             if not head:
                 yield from _blocks(tail, last and last.track)
@@ -90,27 +90,28 @@ class DjMixer:
                 tail, last = b"", None
                 continue
 
-            start = len(tail) - min(len(tail), len(head), deck.fade_bytes)
+            fade = min(len(tail), len(head), deck.fade_bytes)
+            start = len(tail) - fade
             if deck.matched:
+                # Anything left of the last track after this is dropped.
                 start = _align(start, tail, last, deck)
-            overlap = len(tail) - start
             yield from _blocks(tail[:start], last and last.track)
-            mixed = crossfade(tail[start:], head[:overlap])
-            middle = overlap // BYTES_PER_FRAME // 2 * BYTES_PER_FRAME
+            mixed = crossfade(tail[start : start + fade], head[:fade])
+            middle = fade // BYTES_PER_FRAME // 2 * BYTES_PER_FRAME
             yield from _blocks(mixed[:middle], last and last.track)
-            yield from _blocks(mixed[middle:] + head[overlap:], deck.track)
+            yield from _blocks(mixed[middle:], deck.track)
 
-            held = bytearray()
+            held = bytearray(head[fade:])
             while pcm := deck.read():
                 held += pcm
-                ready = len(held) - deck.fade_bytes
+                ready = len(held) - self._hold_bytes
                 if ready > 0:
                     yield from _blocks(bytes(held[:ready]), deck.track)
                     del held[:ready]
             tail, last = bytes(held), deck
 
-    def _load(self, track: Track, bpm: float | None) -> "_Deck":
-        cue = self._cuer(track)
+    def _load(self, cue: Cue, bpm: float | None) -> "_Deck":
+        track = cue.track
         rate = None
         if bpm and track.beats and self._max_tempo_change:
             rate = match_rate(track.beats.bpm, bpm, self._max_tempo_change)
@@ -122,7 +123,7 @@ class DjMixer:
         if length is None and track.duration is not None:
             length = track.duration - cue.start
         # A short track needs room to fade in before it starts to fade out.
-        fade = self._fade_seconds
+        fade = cue.fade_seconds
         if length is not None:
             fade = min(fade, length / rate / 2)
 
@@ -180,14 +181,14 @@ class _Deck:
         return head
 
 
-def _align(start: int, tail: bytes, outgoing: _Deck, incoming: _Deck) -> int:
-    """The first place in the tail, from `start`, where the beats come together."""
+def _align(latest: int, tail: bytes, outgoing: _Deck, incoming: _Deck) -> int:
+    """The last place in the tail, up to `latest`, where the beats come together."""
     tail_time = (outgoing.bytes_read - len(tail)) / BYTES_PER_SECOND
     meeting = outgoing.beats_out.first - tail_time - incoming.beats_in.first
     period = min(outgoing.beats_out.period, incoming.beats_in.period)
-    wait = (meeting - start / BYTES_PER_SECOND) % period
-    aligned = start + round(wait * SAMPLE_RATE) * BYTES_PER_FRAME
-    return aligned if aligned < len(tail) else start
+    early = (latest / BYTES_PER_SECOND - meeting) % period
+    aligned = latest - round(early * SAMPLE_RATE) * BYTES_PER_FRAME
+    return aligned if aligned >= 0 else latest
 
 
 def crossfade(outgoing: bytes, incoming: bytes) -> bytes:
