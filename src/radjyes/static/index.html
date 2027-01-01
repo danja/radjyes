@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>radjyes</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 1rem/1.5 system-ui, sans-serif; max-width: 32rem; margin: 0 auto; padding: 2rem 1rem; }
+  h1 { margin: 0; }
+  a { color: inherit; }
+  #now { font-size: 1.4rem; margin: 1.5rem 0; overflow-wrap: anywhere; }
+  button { font: inherit; padding: .6rem 1.6rem; cursor: pointer; }
+  h2 { font-size: 1rem; margin: 2rem 0 .5rem; }
+  ol { margin: 0; padding-left: 1.5rem; }
+  #info { opacity: .7; margin-top: 2rem; }
+</style>
+</head>
+<body>
+<h1>radjyes</h1>
+<div>radio <a href="https://www.youtube.com/@djayers">@djayers</a></div>
+<div id="now" aria-live="polite">Connecting</div>
+<button id="toggle">Play</button>
+<h2>Recently played</h2>
+<ol id="history"></ol>
+<div id="info"></div>
+<script>
+const $ = id => document.getElementById(id);
+const audio = new Audio();
+let wanted = false;
+
+// Live audio: always reconnect rather than resuming from a stale buffer.
+function play() {
+  wanted = true;
+  audio.src = "stream.mp3?" + Date.now();
+  audio.play().catch(() => {});
+  $("toggle").textContent = "Stop";
+}
+function stop() {
+  wanted = false;
+  audio.pause();
+  audio.removeAttribute("src");
+  audio.load();
+  $("toggle").textContent = "Play";
+}
+$("toggle").onclick = () => wanted ? stop() : play();
+for (const event of ["ended", "error"])
+  audio.addEventListener(event, () => { if (wanted) setTimeout(() => wanted && play(), 2000); });
+
+if ("mediaSession" in navigator) {
+  navigator.mediaSession.setActionHandler("play", play);
+  navigator.mediaSession.setActionHandler("pause", stop);
+}
+
+function link(track) {
+  const a = document.createElement("a");
+  a.href = track.url;
+  a.target = "_blank";
+  a.rel = "noopener";
+  a.textContent = track.title;
+  return a;
+}
+async function refresh() {
+  try {
+    const response = await fetch("api/status");
+    const status = await response.json();
+    const now = status.now_playing;
+    const url = $("now").querySelector("a")?.href;
+    if (!now) $("now").textContent = "Waiting for the first track";
+    else if (url !== now.url) {
+      $("now").replaceChildren(link(now));
+      if ("mediaSession" in navigator)
+        navigator.mediaSession.metadata = new MediaMetadata({ title: now.title, artist: "djayers" });
+    }
+    $("history").replaceChildren(...status.history.map(track => {
+      const li = document.createElement("li");
+      li.append(link(track));
+      return li;
+    }));
+    $("info").textContent = `${status.library_size} tracks in the library, listening now: ${status.listeners}`;
+  } catch {
+    $("now").textContent = "Off air";
+  }
+}
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

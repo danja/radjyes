@@ -1,2 +1,189 @@
 # radjyes
-radio @djayers
+
+Radio [@djayers](https://www.youtube.com/@djayers): a web radio station that plays
+audio from a YouTube channel.
+
+Every 15 minutes it picks a random video that it doesn't already have and
+downloads the audio with yt-dlp. Meanwhile it plays the downloaded tracks as one
+continuous MP3 stream, each fading into the next, so everybody listening hears the
+same thing at the same time.
+
+## Running
+
+You need [uv](https://docs.astral.sh/uv/), and ffmpeg with the rubberband filter, which
+Debian and Ubuntu's has. yt-dlp, and the deno runtime it uses for YouTube, are
+installed into the project.
+
+```sh
+uv sync
+uv run radjyes run
+```
+
+Then open <http://127.0.0.1:8090/>. The first track takes a few seconds to arrive.
+
+| Address       | What it is                                         |
+| ------------- | -------------------------------------------------- |
+| `/`           | Player page                                        |
+| `/stream.mp3` | The stream itself, for VLC and the like            |
+| `/api/status` | Now playing, history, library size, listener count |
+
+To stock up the library by hand, for instance with 20 tracks:
+
+```sh
+uv run radjyes fetch 20
+```
+
+Settings are in `radjyes.toml`. Restart the station after changing them.
+
+### Short sections
+
+To hear a random section of each track instead of the whole thing, set
+`section_seconds` in `radjyes.toml`. With 10, each track plays for 10 seconds on its
+own, plus a crossfade at either end. Very quiet passages are avoided where possible.
+
+### Beat matching
+
+Each track is analysed for a steady tempo. Where the next track's tempo is within 6%
+of the current one (or of half or double it), it is played at the current tempo and
+the beats are lined up during the crossfade. Over the next 20 seconds it eases back to
+its own tempo. Short sections are over too soon for that, so they keep the tempo they
+came in with. Tracks that don't match are crossfaded as they are, and the choice of the
+next track leans towards ones that do.
+
+Set `max_tempo_change_percent` to allow more or less, or to 0 to turn it off.
+
+### Only music
+
+Each download is scored by how much it sounds like music, and rejected if the score is
+too low. Rejected files are deleted, and not downloaded again. To see them:
+
+```sh
+uv run radjyes rejected
+```
+
+If something was rejected by mistake, add its video id to `accept` in `radjyes.toml`.
+Unaccompanied singing is a known weak spot.
+
+After changing `min_music`, check the existing library again with
+`uv run radjyes recheck`. This deletes the tracks that fail.
+
+The scoring uses Google's YAMNet model (4 MB), downloaded on first use to
+`data/models`.
+
+### Over Tailscale
+
+The station only listens on localhost. Tailscale makes it available to your
+tailnet, over HTTPS on port 8443:
+
+```sh
+tailscale serve --bg --https=8443 http://127.0.0.1:8090
+```
+
+This setting survives reboots. To remove it: `tailscale serve --https=8443 off`.
+
+### Running as a service
+
+`deploy/radjyes.service` assumes that the project is in `~/github/radjyes`.
+
+```sh
+systemctl --user enable --now ~/github/radjyes/deploy/radjyes.service
+journalctl --user -u radjyes -f
+```
+
+To keep it running while you are logged out: `loginctl enable-linger`.
+
+### Playing on a server
+
+YouTube tends to refuse downloads to servers, so a station on a server needs its tracks
+copied from a machine at home. Each connects to the other only while copying, and
+either carries on without the other.
+
+On the server, with ffmpeg and uv installed and the project in `~/radjyes`:
+
+```sh
+cd ~/radjyes && uv sync --no-dev
+systemctl --user enable --now ~/radjyes/deploy/radjyes-server.service
+sudo loginctl enable-linger $USER
+```
+
+Its settings are in `deploy/server.toml`, which turns downloading off. New tracks are
+noticed whenever the next one is chosen.
+
+At home, set where to copy to in `radjyes.toml`, and restart the station:
+
+```toml
+copy_to = "server:radjyes/data/tracks"
+```
+
+Each new track is then copied over SSH, which needs a key that works without a
+password. If the server can't be reached, it is tried again after the next download.
+To copy everything at once, run `uv run radjyes copy`.
+
+Nothing is ever deleted from the server. To remove a track there, delete its audio file
+and the `.json` file beside it, at home as well or it will be copied again.
+
+### When downloads stop working
+
+YouTube changes often, and yt-dlp has to keep up. Update it, then restart the
+station:
+
+```sh
+uv lock --upgrade-package yt-dlp && uv sync
+```
+
+## Files
+
+Downloads go in `data/tracks`, named by title and video id, for example
+`slow-gel_TG4ajWYB0CM.opus`. They are kept in the format YouTube supplies, without
+re-encoding.
+
+Beside each is a `.json` file with its title, length and beats, so that the directory
+can be copied to another machine and played there.
+
+`data/library.db` records what has been downloaded, played, rejected or failed.
+If you delete a track's file it is forgotten at the next restart, and may be
+downloaded again. Don't rename the files, as that looks like a deletion.
+
+## How it fits together
+
+```
+youtube -> fetcher -> checks -> library -> selector -> mixer (with cues) -> station -> hub -> web
+```
+
+| Module        | Job                                                         |
+| ------------- | ----------------------------------------------------------- |
+| `youtube.py`  | Lists the channel and downloads audio, using yt-dlp         |
+| `fetcher.py`  | Decides when and what to download                           |
+| `checks.py`   | Accepts or rejects each download                            |
+| `music.py`    | Scores how much a track sounds like music                   |
+| `beats.py`    | Finds tempo and beats                                       |
+| `copier.py`   | Copies tracks to another machine                            |
+| `library.py`  | Keeps the files and the database                            |
+| `selector.py` | Chooses the next track, favouring those not heard lately    |
+| `cues.py`     | Decides which part of a track to play                       |
+| `tempo.py`    | Describes how a track's speed changes as it plays           |
+| `mixer.py`    | Beat matches and crossfades tracks into continuous audio    |
+| `audio.py`    | Runs ffmpeg for probing, decoding and encoding              |
+| `station.py`  | Feeds the mixer's output to the encoder in real time        |
+| `hub.py`      | Copies the encoded stream to each listener                  |
+| `web.py`      | Serves the page, status and stream                          |
+| `cli.py`      | Wires all of these together                                 |
+
+### Extending it
+
+Planned features are in [TODO.md](TODO.md).
+
+**Another check on downloads.** Write a class with a `check(track)` method that raises
+`Rejected`, and add it to `make_checks()` in `cli.py`.
+
+**Another way of mixing.** Extend `DjMixer` in `mixer.py`, or write another mixer and
+use it in `make_mixer()` in `cli.py`. A mixer pulls tracks whenever it likes and yields
+audio, all of it 48 kHz stereo 32 bit float.
+
+**Another way of choosing tracks, or parts of them.** See `selector.py` and `cues.py`.
+
+## Tests
+
+```sh
+uv run pytest
+```

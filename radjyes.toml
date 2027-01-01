@@ -1,0 +1,40 @@
+# Settings for the station. Anything left out uses the default in src/radjyes/config.py.
+
+channel = "https://www.youtube.com/@djayers"
+# Channel tabs to draw from: "videos", "shorts", "streams".
+tabs = ["videos"]
+
+# Downloads and the database live here (relative to this file).
+data_dir = "data"
+
+# How often to download another random video, in minutes.
+fetch_interval_minutes = 15
+# Until the library holds this many tracks, download every 30 seconds instead.
+starter_tracks = 5
+
+# Copy finished tracks to another machine over SSH, for a station there to play. For
+# example "server:radjyes/data/tracks". Empty for no copying.
+copy_to = ""
+
+# Downloads that sound less like music than this, from 0 to 1, are rejected. On this
+# channel talk scores below 0.15 and music above 0.3. 0 lets everything through.
+min_music = 0.25
+# Video ids to accept whatever they sound like. To see what has been rejected, run
+# "radjyes rejected".
+accept = []
+
+# How long each track takes to fade into the next. 0 joins them end to end.
+crossfade_seconds = 4
+# To hear just a random section of each track, set this to its length, say 10.
+# The crossfades come on top of that. 0 plays whole tracks.
+section_seconds = 0
+# Tracks with a steady beat are mixed in time, by speeding the next one up or slowing
+# it down by up to this much. The pitch stays the same. 0 turns this off.
+max_tempo_change_percent = 6
+
+# Only listen locally. Tailscale provides the access from other machines.
+host = "127.0.0.1"
+port = 8090
+
+bitrate_kbps = 192
+max_listeners = 50

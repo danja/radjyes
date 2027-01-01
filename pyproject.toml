@@ -1,0 +1,25 @@
+[project]
+name = "radjyes"
+version = "0.1.0"
+description = "Streaming web radio playing audio from the @djayers YouTube channel"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+dependencies = [
+    "ai-edge-litert>=2.5.1",
+    "numpy>=2.4.6",
+    "yt-dlp[default,deno]>=2026.10.21",
+]
+
+[project.scripts]
+radjyes = "radjyes.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

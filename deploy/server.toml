@@ -1,0 +1,9 @@
+# Settings for a machine that only plays tracks copied to it from elsewhere.
+# The defaults for everything else are in src/radjyes/config.py.
+
+data_dir = "../data"
+fetch_interval_minutes = 0
+
+host = "127.0.0.1"
+port = 8090
+max_listeners = 20

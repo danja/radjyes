@@ -1,0 +1,12 @@
+# systemd user unit. See "Running as a service" in the README.
+[Unit]
+Description=radjyes web radio
+
+[Service]
+WorkingDirectory=%h/github/radjyes
+ExecStart=%h/github/radjyes/.venv/bin/radjyes run
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

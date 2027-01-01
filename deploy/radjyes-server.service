@@ -1,0 +1,12 @@
+# systemd user unit. See "Playing on a server" in the README.
+[Unit]
+Description=radjyes web radio
+
+[Service]
+WorkingDirectory=%h/radjyes
+ExecStart=%h/radjyes/.venv/bin/radjyes --config deploy/server.toml run
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
