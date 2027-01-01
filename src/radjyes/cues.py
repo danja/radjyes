@@ -7,6 +7,8 @@ import numpy as np
 
 from radjyes.audio import BYTES_PER_SECOND, decode
 from radjyes.models import Track
+from radjyes.transitions import Transition
+from radjyes.treatments import Treatment
 
 ATTEMPTS = 5
 QUIET_DBFS = -45
@@ -23,9 +25,14 @@ class Cue:
     start: float = 0
     seconds: float | None = None  # None for all the rest of it
     fade_seconds: float = 0
+    transition: Transition | None = None  # an effect to bring it in with
+    treatment: Treatment | None = None
+    layer: "Cue | None" = None  # to play on top, for no longer than this one
 
 
-def snippet(track: Track, seconds: float, fade_seconds: float) -> Cue:
+def snippet(
+    track: Track, seconds: float, fade_seconds: float, treatment: Treatment | None = None
+) -> Cue:
     """A random part of the track, avoiding quiet passages if it can.
 
     It starts on a beat and lasts for whole beats, if the track has them. The fade
@@ -34,14 +41,16 @@ def snippet(track: Track, seconds: float, fade_seconds: float) -> Cue:
     if track.beats:
         seconds = max(1, round(seconds / track.beats.period)) * track.beats.period
     seconds += fade_seconds
+    if treatment:
+        seconds *= treatment.speed  # as it takes longer to play
     if track.duration is None or track.duration <= seconds:
-        return Cue(track, fade_seconds=fade_seconds)
+        return Cue(track, fade_seconds=fade_seconds, treatment=treatment)
 
     quiet = track.loudness.lufs - QUIET_BELOW_TRACK_DB if track.loudness else QUIET_DBFS
     best, best_level = None, 0.0
     for _ in range(ATTEMPTS):
         start = _on_beat(track, random.uniform(0, track.duration - seconds))
-        cue = Cue(track, start, seconds, fade_seconds)
+        cue = Cue(track, start, seconds, fade_seconds, treatment=treatment)
         level = quietest_second(b"".join(decode(track.path, start, seconds)))
         if best is None or level > best_level:
             best, best_level = cue, level

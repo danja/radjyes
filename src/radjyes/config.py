@@ -25,6 +25,9 @@ class Config:
     whole_tracks: bool = True
     burst_snippets: tuple[int, int] = (0, 0)  # fewest and most
     snippet_seconds: tuple[float, float] = (3, 15)  # shortest and longest
+    treated_snippets: float = 0  # how many, from 0 to 1
+    layered_snippets: float = 0
+    transition_effects: float = 0
     target_loudness: float = -18  # in LUFS. 0 leaves tracks as they are
     max_tempo_change_percent: float = 6  # 0 turns beat matching off
 
@@ -51,5 +54,8 @@ def load_config(path: Path) -> Config:
     for name in ("crossfade_seconds", "max_tempo_change_percent"):
         if values.get(name, 0) < 0:
             raise ValueError(f"{name} cannot be negative")
+    for name in ("treated_snippets", "layered_snippets", "transition_effects"):
+        if not 0 <= values.get(name, 0) <= 1:
+            raise ValueError(f"{name} must be from 0 to 1")
     values["data_dir"] = path.resolve().parent / values.get("data_dir", Config.data_dir)
     return Config(**values)

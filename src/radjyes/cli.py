@@ -115,6 +115,9 @@ def make_programme(config: Config, library: Library) -> Programme:
         config.whole_tracks,
         config.burst_snippets,
         config.snippet_seconds,
+        config.treated_snippets,
+        config.layered_snippets,
+        config.transition_effects,
     )
 
 

@@ -27,11 +27,20 @@ class RandomSelector:
         track = self._choose(tracks[: max(1, len(tracks) // 2)], bpm)
         if track:
             self._library.mark_played(track)
+            self._last_id = track.id
         return track
 
     def snippet_track(self, bpm: float | None = None) -> Track | None:
         """One to play part of, from all of them. This doesn't count as played."""
-        return self._choose(self._tracks(), bpm)
+        track = self._choose(self._tracks(), bpm)
+        if track:
+            self._last_id = track.id
+        return track
+
+    def layer_track(self, bpm: float | None = None) -> Track | None:
+        """One to play on top of the last one chosen. None if there is no other."""
+        track = self._choose(self._tracks(), bpm)
+        return track if track and track.id != self._last_id else None
 
     def _tracks(self) -> list[Track]:
         self._library.match_files()
@@ -43,9 +52,7 @@ class RandomSelector:
         choices = [t for t in choices if t.id != self._last_id] or choices
         if bpm and self._max_tempo_change and random.random() < MATCH_PROBABILITY:
             choices = [t for t in choices if self._matches(t, bpm)] or choices
-        track = random.choice(choices)
-        self._last_id = track.id
-        return track
+        return random.choice(choices)
 
     def _matches(self, track: Track, bpm: float) -> bool:
         if track.beats is None:

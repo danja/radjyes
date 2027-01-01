@@ -44,7 +44,36 @@ quiet passages where possible.
 
 `burst_snippets` sets how many there are in a burst, and `snippet_seconds` how long they
 are. Set `whole_tracks` to `false` for nothing but snippets, or `burst_snippets` to
-`[0, 0]` for none. On a server, these are in `deploy/server.toml`.
+`[0, 0]` for none.
+
+Some snippets are altered: reversed, played at half speed and an octave down, started with
+a stutter, or given an echo. The stutter and the echo keep time with the beat.
+`treated_snippets` sets how many, from `0` to `1`. Some also have a snippet of another
+track playing on top, with the beats together where the tempos allow.
+`layered_snippets` sets how many of those there are. The player page names only the first
+of the two.
+
+On a server, all of these are in `deploy/server.toml`.
+
+### Transition effects
+
+`transition_effects` sets how many transitions get an effect, from `0` to `1`. The rest
+are plain cuts and fades. The effects keep time with the beat of the outgoing track, or
+with the next one's if that has none.
+
+| Effect       | What happens                                                       |
+| ------------ | ------------------------------------------------------------------ |
+| Dub echo     | The last beat goes round a tape loop, duller each time, over the next track |
+| Filter sweep | One track is filtered away as the other emerges from the opposite end |
+| Bass swap    | Both play, but the bass changes hands halfway                      |
+| Tape stop    | The track grinds to a halt, and the next one drops in              |
+| Backspin     | The record is pulled back, fast at first                           |
+| Loop roll    | The same scrap repeats, shorter and shorter                        |
+| Chops        | The crossfader is thrown from side to side                         |
+| Freeze       | The last moment becomes a drone, and dissolves over the next track |
+
+Dub echoes and filter sweeps come up twice as often as the others. To change that, see
+`TRANSITION_WEIGHTS` in `programme.py`.
 
 ### Beat matching
 
@@ -203,6 +232,8 @@ youtube -> fetcher -> checks -> library -> programme (selector, cues) -> mixer -
 | `selector.py` | Chooses the next track, favouring those not heard lately    |
 | `programme.py`| Decides what to play: whole tracks and bursts of snippets   |
 | `cues.py`     | Finds good snippets of a track                              |
+| `treatments.py`| Reverses, slows, stutters and echoes snippets              |
+| `transitions.py`| Makes the effects that lead from one track to the next    |
 | `tempo.py`    | Describes how a track's speed changes as it plays           |
 | `mixer.py`    | Beat matches and crossfades tracks into continuous audio    |
 | `audio.py`    | Runs ffmpeg for probing, decoding and encoding              |
@@ -221,6 +252,12 @@ Planned features are in [TODO.md](TODO.md).
 **Another way of mixing.** Extend `DjMixer` in `mixer.py`, or write another mixer and
 use it in `make_mixer()` in `cli.py`. A mixer pulls cues whenever it likes and yields
 audio, all of it 48 kHz stereo 32 bit float.
+
+**Another transition effect.** Add it to `Transition` in `transitions.py`. It gets the end
+of one track and the start of the next as arrays of samples.
+
+**Another treatment for snippets.** Add it to `Treatment` in `treatments.py`, as ffmpeg
+filters. The programme picks from all that are there.
 
 **Another kind of programme.** See `programme.py`, which yields cues: a track, which part
 of it to play, and how long to fade it in.

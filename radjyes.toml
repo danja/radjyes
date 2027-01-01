@@ -31,6 +31,13 @@ crossfade_seconds = 4
 burst_snippets = [4, 12]
 # The shortest and the longest, in seconds.
 snippet_seconds = [3, 15]
+# How many snippets to reverse, slow to half speed, stutter or echo. 0 for none of them,
+# 0.5 for half and 1 for all.
+treated_snippets = 0.3
+# How many snippets to play another one on top of.
+layered_snippets = 0.25
+# How many transitions to use an effect for, such as a dub echo or a filter sweep.
+transition_effects = 0.3
 # Set this to false to play nothing but snippets.
 whole_tracks = true
 # How loud to make every track, in LUFS. Nearer 0 is louder, but quiet tracks can only

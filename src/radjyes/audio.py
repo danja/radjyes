@@ -6,7 +6,7 @@ decoder produces that and every mixer works on it, so files of any format mix.
 
 import logging
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +21,7 @@ BYTES_PER_FRAME = CHANNELS * 4
 BYTES_PER_SECOND = SAMPLE_RATE * BYTES_PER_FRAME
 BLOCK_BYTES = BYTES_PER_SECOND // 10
 PEAK_CEILING_DB = -1
+LIMITER = f"alimiter=limit={10 ** (PEAK_CEILING_DB / 20):.4f}:level=false:latency=true"
 
 PCM_FORMAT = ["-f", "f32le", "-ar", str(SAMPLE_RATE), "-ac", str(CHANNELS)]
 FFMPEG_MEASURE = ["ffmpeg", "-hide_banner", "-nostdin"]  # its results are log messages
@@ -56,26 +57,28 @@ def decode(
     seconds: float | None = None,
     tempo: TempoCurve = TempoCurve.steady(),
     gain_db: float = 0,
+    effects: Sequence[str] = (),
 ) -> Iterator[bytes]:
     """Yield a file's audio, or part of it, as PCM blocks of a tenth of a second.
 
     `start` and `seconds` are in the file's own time. Changing the tempo leaves the
-    pitch alone. Turning a file up doesn't push its peaks over the limit.
+    pitch alone. Turning a file up doesn't push its peaks over the limit. `effects` are
+    ffmpeg filters, and hear the changed tempo.
     """
     filters = []
     if tempo != TempoCurve.steady():
         filters.append(_stretch_filter(tempo))
+    filters += effects
     if gain_db:
         filters.append(f"volume={gain_db:.2f}dB")
     if gain_db > 0:
-        ceiling = 10 ** (PEAK_CEILING_DB / 20)
-        filters.append(f"alimiter=limit={ceiling:.4f}:level=false:latency=true")
-    effects = ["-af", ",".join(filters)] if filters else []
+        filters.append(LIMITER)
+    filtering = ["-af", ",".join(filters)] if filters else []
     section = ["-ss", f"{start:.3f}"] if start else []
     if seconds is not None:
         section += ["-t", f"{seconds:.3f}"]
     process = subprocess.Popen(
-        [*FFMPEG, *section, "-i", str(path), "-vn", *effects, *PCM_FORMAT, "pipe:1"],
+        [*FFMPEG, *section, "-i", str(path), "-vn", *filtering, *PCM_FORMAT, "pipe:1"],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
     )
     try:

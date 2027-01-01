@@ -6,6 +6,7 @@ A mixer pulls cues when it wants them, and owns how they are joined.
 import logging
 import math
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -25,6 +26,7 @@ from radjyes.cues import Cue
 from radjyes.loudness import gain_to_reach
 from radjyes.models import BeatGrid, Track
 from radjyes.tempo import TempoCurve
+from radjyes.transitions import DEFAULT_BEAT, Transition, plain, soft_clip
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +34,8 @@ EASE_SECONDS = 20
 LONGEST_BEAT = 60 / MIN_BPM
 # Too small a difference to hear the beats part during a crossfade.
 NEGLIGIBLE_CHANGE = 0.0005
+# Two at once are louder than one, so each is turned down.
+LAYER_DB = -3
 
 # Given the tempo now playing, if there is one, so that the choice can suit it.
 NextCue = Callable[[float | None], Cue | None]
@@ -79,14 +83,15 @@ class DjMixer:
         last: _Deck | None = None
         # The end of the last track, held back until there is one to fade it into.
         tail = b""
+        ringing = _Ringing()
         while True:
             bpm = last.beats_out.bpm if last and last.beats_out else None
             cue = next_cue(bpm)
-            deck = self._load(cue, bpm) if cue else None
+            deck = self._load_layers(cue, bpm) if cue else None
             head = deck.read_head() if deck else b""
             if not head:
-                yield from _blocks(tail, last and last.track)
-                yield Block(silence(1), None)
+                yield from _blocks(ringing.over(tail), last and last.track)
+                yield Block(ringing.over(silence(1)), None)
                 tail, last = b"", None
                 continue
 
@@ -95,26 +100,42 @@ class DjMixer:
             if deck.matched:
                 # Anything left of the last track after this is dropped.
                 start = _align(start, tail, last, deck)
-            yield from _blocks(tail[:start], last and last.track)
-            mixed = crossfade(tail[start : start + fade], head[:fade])
-            middle = fade // BYTES_PER_FRAME // 2 * BYTES_PER_FRAME
-            yield from _blocks(mixed[:middle], last and last.track)
-            yield from _blocks(mixed[middle:], deck.track)
+            joined, rest = join(
+                tail[: start + fade], head[:fade], cue.transition, _beat_seconds(last, deck)
+            )
+            joined = ringing.over(joined)
+            ringing.add(rest)
+            middle = start + fade // BYTES_PER_FRAME // 2 * BYTES_PER_FRAME
+            yield from _blocks(joined[:middle], last and last.track)
+            yield from _blocks(joined[middle:], deck.track)
 
             held = bytearray(head[fade:])
             while pcm := deck.read():
                 held += pcm
                 ready = len(held) - self._hold_bytes
                 if ready > 0:
-                    yield from _blocks(bytes(held[:ready]), deck.track)
+                    yield from _blocks(ringing.over(bytes(held[:ready])), deck.track)
                     del held[:ready]
             tail, last = bytes(held), deck
 
-    def _load(self, cue: Cue, bpm: float | None) -> "_Deck":
+    def _load_layers(self, cue: Cue, bpm: float | None) -> "_Deck":
+        if cue.layer is None:
+            return self._load(cue, bpm)
+        deck = self._load(cue, bpm, layered=True)
+        # Snippets start on a beat, so at the same tempo the beats stay together.
+        layer = self._load(cue.layer, deck.beats_in and deck.beats_in.bpm, layered=True)
+        deck.pcm = overlay(deck.pcm, layer.pcm)
+        return deck
+
+    def _load(self, cue: Cue, bpm: float | None, layered: bool = False) -> "_Deck":
         track = cue.track
+        # The treatment may leave no beat to speak of.
+        beats = track.beats
+        if cue.treatment and not cue.treatment.keeps_beat:
+            beats = None
         rate = None
-        if bpm and track.beats and self._max_tempo_change:
-            rate = match_rate(track.beats.bpm, bpm, self._max_tempo_change)
+        if bpm and beats and self._max_tempo_change:
+            rate = match_rate(beats.bpm, bpm, self._max_tempo_change)
         matched = rate is not None
         if rate is None or abs(rate - 1) < NEGLIGIBLE_CHANGE:
             rate = 1
@@ -125,30 +146,37 @@ class DjMixer:
         # A short track needs room to fade in before it starts to fade out.
         fade = cue.fade_seconds
         if length is not None:
-            fade = min(fade, length / rate / 2)
+            speed = rate * (cue.treatment.speed if cue.treatment else 1)
+            fade = min(fade, length / speed / 2)
 
         tempo = TempoCurve.steady(rate)
         eased = fade * rate + EASE_SECONDS  # in the track's own time
-        if rate != 1 and length is not None and length >= eased + fade:
+        # Layers stay together by staying at one tempo.
+        long_enough = length is not None and length >= eased + fade
+        if rate != 1 and long_enough and not layered:
             tempo = TempoCurve.easing(rate, fade * rate, EASE_SECONDS)
 
         beats_in = beats_out = None
-        if track.beats:
-            first = (track.beats.first - cue.start) % track.beats.period
-            beats_in = BeatGrid(track.beats.bpm * rate, tempo.heard_at(first))
+        if beats:
+            first = (beats.first - cue.start) % beats.period
+            beats_in = BeatGrid(beats.bpm * rate, tempo.heard_at(first))
             # Any beat from after the tempo has settled places all the later ones.
-            settled = first + math.ceil(eased / track.beats.period) * track.beats.period
-            beats_out = BeatGrid(
-                track.beats.bpm * tempo.last_rate, tempo.heard_at(settled)
-            )
+            settled = first + math.ceil(eased / beats.period) * beats.period
+            beats_out = BeatGrid(beats.bpm * tempo.last_rate, tempo.heard_at(settled))
         if matched:
             log.info("beat matching %s at %.1f bpm (x%.3f)", track.title, beats_in.bpm, rate)
         gain = 0.0
         if track.loudness and self._target_lufs is not None:
             gain = gain_to_reach(self._target_lufs, track.loudness)
+        if layered:
+            gain += LAYER_DB
+        effects = []
+        if cue.treatment:
+            log.info("%s %s", track.title, cue.treatment.value)
+            effects = cue.treatment.filters(beats_in and beats_in.period)
         return _Deck(
             track,
-            decode(track.path, cue.start, cue.seconds, tempo, gain),
+            decode(track.path, cue.start, cue.seconds, tempo, gain, effects),
             int(fade * SAMPLE_RATE) * BYTES_PER_FRAME,
             beats_in,
             beats_out,
@@ -191,12 +219,68 @@ def _align(latest: int, tail: bytes, outgoing: _Deck, incoming: _Deck) -> int:
     return aligned if aligned >= 0 else latest
 
 
-def crossfade(outgoing: bytes, incoming: bytes) -> bytes:
-    """Mix two equally long pieces at constant power, so the level doesn't dip."""
-    a = np.frombuffer(outgoing, dtype="<f4").reshape(-1, CHANNELS)
-    b = np.frombuffer(incoming, dtype="<f4").reshape(-1, CHANNELS)
-    angle = np.linspace(0, np.pi / 2, len(a), dtype=np.float32)[:, np.newaxis]
-    return (a * np.cos(angle) + b * np.sin(angle)).astype("<f4").tobytes()
+def overlay(under: Iterator[bytes], over: Iterator[bytes]) -> Iterator[bytes]:
+    """Play two pieces at once, for as long as the first lasts."""
+    with closing(under), closing(over):
+        for pcm in under:
+            mixed = np.frombuffer(pcm, dtype="<f4").copy()
+            other = np.frombuffer(next(over, b""), dtype="<f4")[: len(mixed)]
+            mixed[: len(other)] += other
+            yield mixed.clip(-1, 1).tobytes()
+
+
+class _Ringing:
+    """What is left of a transition's echoes, to go over whatever plays next."""
+
+    def __init__(self):
+        self._left = _samples(b"")
+
+    def add(self, sound: np.ndarray) -> None:
+        longer, shorter = sorted((self._left, sound), key=len, reverse=True)
+        self._left = longer.copy()
+        self._left[: len(shorter)] += shorter
+
+    def over(self, pcm: bytes) -> bytes:
+        if not len(self._left):
+            return pcm
+        mixed = _samples(pcm).copy()
+        now = self._left[: len(mixed)]
+        mixed[: len(now)] += now
+        self._left = self._left[len(now) :]
+        return soft_clip(mixed).tobytes()
+
+
+def _beat_seconds(outgoing: _Deck | None, incoming: _Deck) -> float:
+    for beats in (outgoing and outgoing.beats_out, incoming.beats_in):
+        if beats:
+            return beats.period
+    return DEFAULT_BEAT
+
+
+def join(
+    outgoing: bytes, incoming: bytes, transition: Transition | None = None,
+    beat: float = DEFAULT_BEAT,
+) -> tuple[bytes, np.ndarray]:
+    """Bring in one piece over the end of another.
+
+    Returns that, and anything that the transition has left to ring on afterwards.
+    """
+    a, b = _samples(outgoing), _samples(incoming)
+    if transition and len(a) and len(b):
+        log.info("transition: %s", transition.value)
+        a, b = transition.apply(a, b, beat)
+    else:
+        a, b = plain(a, b)
+    length = len(outgoing) // BYTES_PER_FRAME
+    joined, rest = a[:length].copy(), a[length:]
+    joined[length - len(b) :] += b
+    if transition:
+        joined = soft_clip(joined)
+    return joined.astype("<f4").tobytes(), rest
+
+
+def _samples(pcm: bytes) -> np.ndarray:
+    return np.frombuffer(pcm, dtype="<f4").reshape(-1, CHANNELS)
 
 
 def _blocks(pcm: bytes, track: Track | None) -> Iterator[Block]:

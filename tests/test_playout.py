@@ -13,7 +13,7 @@ import pytest
 from radjyes.audio import BYTES_PER_SECOND
 from radjyes.cues import LEAD_SECONDS, Cue, snippet
 from radjyes.hub import Hub
-from radjyes.mixer import DjMixer, crossfade
+from radjyes.mixer import DjMixer, join
 from radjyes.models import BeatGrid, Track, Video
 from radjyes.programme import Programme
 from radjyes.selector import RandomSelector
@@ -94,7 +94,9 @@ def test_mixer_plays_last_track_to_its_end_when_next_is_missing(tones, tmp_path)
 def test_crossfade_goes_from_one_to_the_other_without_a_dip():
     rng = np.random.default_rng(1)
     a, b = (rng.normal(0, 0.1, (48_000, 2)).astype("<f4") for _ in range(2))
-    mixed = np.frombuffer(crossfade(a.tobytes(), b.tobytes()), "<f4").reshape(-1, 2)
+    joined, rest = join(a.tobytes(), b.tobytes())
+    assert len(rest) == 0
+    mixed = np.frombuffer(joined, "<f4").reshape(-1, 2)
     assert mixed[0] == pytest.approx(a[0])
     assert mixed[-1] == pytest.approx(b[-1], abs=1e-6)
     levels = np.sqrt((mixed.reshape(10, -1) ** 2).mean(axis=1))

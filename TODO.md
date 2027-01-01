@@ -20,6 +20,10 @@ These build on `DjMixer` in `mixer.py`.
 - [x] **Crossfade** between tracks, in place of playing them end to end.
 - [x] **Snippets.** Bursts of short random parts of tracks between whole ones, with cuts
       on the beat, quick blends and slow fades.
+  - [x] Treat some of them: reversed, at half speed, stuttering, or with an echo.
+  - [x] Layer one on top of another, with the beats together.
+- [x] **Transition effects**, in time with the beat: dub echo, filter sweep, bass swap, tape
+      stop, backspin, loop roll, chops and freeze.
 - [x] **Tempo adjustment** towards the current track, without changing the pitch.
 - [x] **Beat matching** during a transition.
   - [ ] Line up whole bars, not just beats. This needs the first beat of each bar.
@@ -29,9 +33,7 @@ These build on `DjMixer` in `mixer.py`.
 
 ### Ideas, not decided
 
-- [ ] Layer two or three snippets on top of each other.
-- [ ] Treat snippets: reversed, at half speed, stuttering, or with an echo.
-- [ ] Other transitions: filter sweeps, echo out.
+- [ ] Name both tracks on the player page when two are layered.
 
 ## Station
 
