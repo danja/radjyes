@@ -1,4 +1,4 @@
-"""Decides what the station plays: whole tracks, and bursts of snippets between."""
+"""Decides what the station plays: tracks, and bursts of snippets between."""
 
 import random
 from dataclasses import replace
@@ -24,6 +24,7 @@ class Programme:
         treated_snippets: float = 0,
         layered_snippets: float = 0,
         transition_effects: float = 0,
+        track_seconds: tuple[float, float] = (0, 0),
     ):
         """
         whole_tracks: False for nothing but snippets.
@@ -32,6 +33,8 @@ class Programme:
         treated_snippets: how many to reverse, slow down and so on, from 0 to 1.
         layered_snippets: how many to play another on top of, from 0 to 1.
         transition_effects: how many transitions to use an effect for, from 0 to 1.
+        track_seconds: how much of a track to play between bursts, at the least and the
+            most. (0, 0) for all of it.
         """
         self._selector = selector
         self._crossfade_seconds = crossfade_seconds
@@ -41,6 +44,7 @@ class Programme:
         self._treated_snippets = treated_snippets
         self._layered_snippets = layered_snippets
         self._transition_effects = transition_effects
+        self._track_seconds = track_seconds
         self._snippets_left = 0
 
     def next_cue(self, bpm: float | None = None) -> Cue | None:
@@ -62,6 +66,9 @@ class Programme:
         if track is None:
             return None
         self._snippets_left = random.randint(*self._burst_snippets)
+        if self._track_seconds[1]:
+            seconds = random.uniform(*self._track_seconds)
+            return snippet(track, seconds, self._crossfade_seconds)
         return Cue(track, fade_seconds=self._crossfade_seconds)
 
     def _snippet(self, bpm: float | None) -> Cue | None:

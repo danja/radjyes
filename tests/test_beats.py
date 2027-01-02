@@ -1,3 +1,4 @@
+import tracemalloc
 import wave
 
 import numpy as np
@@ -76,6 +77,20 @@ def test_finds_tempo_and_beats(bpm):
     grid = beats_in(drum_loop(bpm, 0.2))
     assert match_rate(grid.bpm, bpm, 0.001)  # the same, or half or double
     assert distance(grid.first, 0.2, grid.period) < 0.02
+
+
+def test_long_tracks_need_little_memory():
+    rng = np.random.default_rng(0)
+    long = np.tile(drum_loop(120, 0.5, 61)[: 60 * SAMPLE_RATE], 40)
+    long += rng.normal(0, 0.003, len(long)).astype("<f4")
+    tracemalloc.start()
+    try:
+        found = beats_in(long)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert found.bpm == pytest.approx(120, abs=0.01)
+    assert peak < 1e9
 
 
 def test_noise_silence_and_scraps_have_no_beat():

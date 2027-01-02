@@ -1,4 +1,5 @@
 import shutil
+import threading
 
 import pytest
 
@@ -98,3 +99,33 @@ def test_each_track_is_analysed_once_even_if_that_fails(library, make_tone):
     fetcher.analyse_new()
     assert len(calls) == 2
     assert {t.id: t.beats for t in library.tracks()} == {"a": BeatGrid(120, 0.25), "b": None}
+
+
+@pytest.mark.parametrize("available, quickly", [(3, True), (1, False), (0, False)])
+def test_hurries_only_while_it_is_getting_somewhere(
+    library, make_tone, monkeypatch, available, quickly
+):
+    monkeypatch.setattr("radjyes.fetcher.STARTER_PAUSE_SECONDS", 0.01)
+    tone = make_tone()
+    # Without any that work, the first refusal is enough to slow it down.
+    files = {id: tone for id in "abc"[:available]} or {"x": None, "y": None}
+    source = FakeSource(files)
+    fetcher = Fetcher(
+        source, library, [], lambda path: Analysis(), interval_seconds=60,
+        starter_tracks=3 if quickly else 100,
+        catalogue_refresh_seconds=3600, retry_failed_seconds=3600,
+    )
+    waits = []
+
+    class Stop(threading.Event):
+        def wait(self, timeout=None):
+            waits.append(timeout)
+            if timeout == 60:
+                self.set()
+
+    runner = threading.Thread(target=fetcher.run, args=(Stop(),), daemon=True)
+    runner.start()
+    runner.join(10)
+    assert not runner.is_alive()
+    assert waits == {3: [0.01, 0.01, 60], 1: [0.01, 60], 0: [60]}[available]
+    assert len(source.downloads) == max(available, 1)

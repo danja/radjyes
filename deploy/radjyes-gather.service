@@ -1,0 +1,18 @@
+# systemd user unit for the machine at home that gathers tracks for a server.
+# See "Playing on a server" in the README.
+[Unit]
+Description=radjyes track gathering
+# Give up if it keeps failing.
+StartLimitIntervalSec=1h
+StartLimitBurst=5
+
+[Service]
+WorkingDirectory=%h/github/radjyes
+ExecStart=%h/github/radjyes/.venv/bin/radjyes gather
+Restart=on-failure
+RestartSec=60
+# It needs much less than this. Whatever goes wrong, the rest of the computer is safe.
+MemoryMax=3G
+
+[Install]
+WantedBy=default.target

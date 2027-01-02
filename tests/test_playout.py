@@ -161,6 +161,14 @@ def test_programme_of_only_snippets_or_only_tracks(library, make_tone):
     assert not any(tracks.next_cue().seconds for _ in range(10))
 
 
+def test_programme_can_play_only_part_of_each_track(library, make_tone):
+    station = programme(library, make_tone, burst_snippets=(1, 1), track_seconds=(1.2, 1.5))
+    cues = [station.next_cue() for _ in range(40)]
+    assert all(2.2 <= cue.seconds <= 2.5 for cue in cues[::2])  # with a fade of 1
+    assert len({cue.start for cue in cues[::2]}) > 10
+    assert {cue.track.id for cue in cues[:16:2]} == set("abcd")
+
+
 def test_programme_waits_for_an_empty_library(library):
     station = Programme(RandomSelector(library), 1, burst_snippets=(2, 2))
     assert [station.next_cue() for _ in range(3)] == [None] * 3

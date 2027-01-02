@@ -34,6 +34,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=Path("radjyes.toml"))
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("run", help="run the station")
+    commands.add_parser("gather", help="keep downloading tracks, without playing them")
     fetch = commands.add_parser("fetch", help="download some random tracks and exit")
     fetch.add_argument("count", type=int, nargs="?", default=1)
     commands.add_parser("copy", help="copy the library to the machine set in copy_to")
@@ -55,6 +56,10 @@ def main() -> None:
             fetcher.fetch_one()
         fetcher.analyse_new()
         log.info("library has %d tracks", library.count())
+    elif args.command == "gather":
+        if not config.fetch_interval_minutes:
+            parser.error("fetch_interval_minutes is 0")
+        gather(fetcher)
     elif args.command == "copy":
         if not config.copy_to:
             parser.error("copy_to is not set")
@@ -118,6 +123,7 @@ def make_programme(config: Config, library: Library) -> Programme:
         config.treated_snippets,
         config.layered_snippets,
         config.transition_effects,
+        config.track_seconds,
     )
 
 
@@ -149,10 +155,7 @@ def run_station(config: Config, library: Library, fetcher: Fetcher) -> None:
         }
 
     server = WebServer((config.host, config.port), hub, status, config.max_listeners)
-    stop = threading.Event()
-    for signum in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(signum, lambda *_: stop.set())
-
+    stop = stop_signal()
     on_air = threading.Thread(target=station.run, args=(stop,))
     on_air.start()
     # Daemons: a download in progress or an idle listener shouldn't delay exit.
@@ -166,6 +169,21 @@ def run_station(config: Config, library: Library, fetcher: Fetcher) -> None:
     on_air.join()
     hub.close()
     server.shutdown()
+
+
+def gather(fetcher: Fetcher) -> None:
+    stop = stop_signal()
+    # A daemon, so that a download in progress doesn't delay exit.
+    threading.Thread(target=fetcher.run, args=(stop,), daemon=True).start()
+    stop.wait()
+
+
+def stop_signal() -> threading.Event:
+    """Set when it is time to exit."""
+    stop = threading.Event()
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, lambda *_: stop.set())
+    return stop
 
 
 def describe(track: Track | None) -> dict | None:

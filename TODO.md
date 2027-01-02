@@ -18,7 +18,7 @@ Planned features and tasks. The README describes the modules mentioned here.
 These build on `DjMixer` in `mixer.py`.
 
 - [x] **Crossfade** between tracks, in place of playing them end to end.
-- [x] **Snippets.** Bursts of short random parts of tracks between whole ones, with cuts
+- [x] **Snippets.** Bursts of short random parts of tracks between longer ones, with cuts
       on the beat, quick blends and slow fades.
   - [x] Treat some of them: reversed, at half speed, stuttering, or with an echo.
   - [x] Layer one on top of another, with the beats together.
@@ -40,7 +40,8 @@ These build on `DjMixer` in `mixer.py`.
 - [ ] Try the player page on an actual phone. It works in desktop Chromium, including at
       phone size.
 - [ ] Decide whether to include Shorts (`tabs` in `radjyes.toml`).
-- [ ] Decide whether to keep the station on while logged out (`loginctl enable-linger`).
+- [ ] Decide whether to keep gathering tracks at home while logged out
+      (`loginctl enable-linger`).
 - [x] **Move the station to the server**, copying finished tracks across.
 - [x] **Make it public**, at <https://danny.ayers.name/radio/>.
   - [ ] A way to keep chosen tracks off the public station, such as covers that may need

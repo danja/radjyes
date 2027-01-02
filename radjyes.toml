@@ -9,8 +9,9 @@ data_dir = "data"
 
 # How often to download another random video, in minutes.
 fetch_interval_minutes = 15
-# Until the library holds this many tracks, download every 30 seconds instead.
-starter_tracks = 50
+# Until the library holds this many tracks, wait only 30 seconds between downloads. This
+# is more than the channel has, so as to gather all of it.
+starter_tracks = 1000
 
 # Copy finished tracks to another machine over SSH, for a station there to play. For
 # example "server:radjyes/data/tracks". Empty for no copying.
@@ -26,9 +27,13 @@ accept = ["UP6oVl9cxYc"]  # 2026-08-29 (junction)
 
 # How long each track takes to fade into the next. 0 joins them end to end.
 crossfade_seconds = 4
-# Between whole tracks, play a burst of snippets from random places in random tracks.
-# This is the fewest and the most of them. [0, 0] for none.
-burst_snippets = [4, 12]
+# How much of a track to play before the next burst of snippets, in seconds: the least and
+# the most. Shorter tracks are played whole. [0, 0] to play all of every track.
+track_seconds = [60, 120]
+# Between those, play a burst of snippets from random places in random tracks.
+# This is the fewest and the most of them. [0, 0] for none. With these settings, about a
+# fifth of the time goes to the longer stretches above and the rest to snippets.
+burst_snippets = [30, 50]
 # The shortest and the longest, in seconds.
 snippet_seconds = [3, 15]
 # How many snippets to reverse, slow to half speed, stutter or echo. 0 for none of them,

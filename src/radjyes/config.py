@@ -23,6 +23,7 @@ class Config:
 
     crossfade_seconds: float = 4
     whole_tracks: bool = True
+    track_seconds: tuple[float, float] = (0, 0)  # how much of them. 0 for all
     burst_snippets: tuple[int, int] = (0, 0)  # fewest and most
     snippet_seconds: tuple[float, float] = (3, 15)  # shortest and longest
     treated_snippets: float = 0  # how many, from 0 to 1
@@ -44,11 +45,11 @@ def load_config(path: Path) -> Config:
     unknown = values.keys() - {f.name for f in fields(Config)}
     if unknown:
         raise ValueError(f"unknown settings in {path}: {', '.join(sorted(unknown))}")
-    for name in ("burst_snippets", "snippet_seconds"):
+    for name in ("track_seconds", "burst_snippets", "snippet_seconds"):
         low, high = values.get(name, (0, 0))
         if not 0 <= low <= high:
             raise ValueError(f"{name} must be a range, such as [3, 15]")
-    for name in ("tabs", "accept", "burst_snippets", "snippet_seconds"):
+    for name in ("tabs", "accept", "track_seconds", "burst_snippets", "snippet_seconds"):
         if name in values:
             values[name] = tuple(values[name])
     for name in ("crossfade_seconds", "max_tempo_change_percent"):

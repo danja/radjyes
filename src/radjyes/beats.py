@@ -43,7 +43,7 @@ def beats_in(samples: np.ndarray) -> BeatGrid | None:
     rough = _rough_bpm(onsets)
     candidates = [rough * ratio for ratio in (1, 3 / 2, 2 / 3, 4 / 3, 3 / 4)]
     bpm, confidence = max(
-        (_exact_bpm(onsets, bpm) for bpm in candidates if MIN_BPM <= bpm <= MAX_BPM),
+        _exact_bpms(onsets, [bpm for bpm in candidates if MIN_BPM <= bpm <= MAX_BPM]),
         key=lambda found: found[1],
     )
     if confidence < MIN_CONFIDENCE:
@@ -105,23 +105,25 @@ def _rough_bpm(onsets: np.ndarray) -> float:
     return float(bpms[(score * preference).argmax()])
 
 
-def _exact_bpm(onsets: np.ndarray, rough: float) -> tuple[float, float]:
-    """Refine a tempo using the whole track at once, and say how well it fits.
+def _exact_bpms(onsets: np.ndarray, rough: list[float]) -> list[tuple[float, float]]:
+    """Refine some tempos using the whole track at once, and say how well each fits.
 
     The strength of a frequency in the onsets shows how well they line up at that
     rate from start to end, so a slightly wrong tempo scores much lower.
     """
-    # Fine enough to put the last beat out by only a small part of a sixteenth.
-    step = 60 * FRAME_RATE / len(onsets) / 40
-    bpms = np.arange(rough * 0.97, rough * 1.03, step)
-    times = np.nonzero(onsets)[0]
-    turns = np.outer(bpms / 60, times / FRAME_RATE)
-    strengths = [
-        np.abs(np.exp(-2j * np.pi * n * turns) @ onsets[times]) for n in DIVISIONS
-    ]
-    best = int(np.sum(strengths, axis=0).argmax())
-    confidence = max(strength[best] for strength in strengths) / onsets.sum()
-    return float(bpms[best]), float(confidence)
+    # Fine enough to put the last beat out by only a small part of a sixteenth. One
+    # transform has all the answers, and its size only grows as fast as the track.
+    size = 2 ** int(np.ceil(np.log2(40 * len(onsets))))
+    strengths = np.abs(np.fft.rfft(onsets, size))
+    step = 60 * FRAME_RATE / size  # in bpm
+    found = []
+    for bpm in rough:
+        steps = np.arange(int(bpm * 0.97 / step), int(bpm * 1.03 / step) + 1)
+        at_divisions = [strengths[steps * n] for n in DIVISIONS]
+        best = int(np.sum(at_divisions, axis=0).argmax())
+        confidence = max(strength[best] for strength in at_divisions) / onsets.sum()
+        found.append((float(steps[best] * step), float(confidence)))
+    return found
 
 
 def _phase(onsets: np.ndarray, period: float) -> float:

@@ -49,18 +49,23 @@ class Fetcher:
         self._retry_failed = retry_failed_seconds
         self._catalogue: list[Video] = []
         self._catalogue_expires = 0.0
+        self._pressing_on = True
 
     def run(self, stop: threading.Event) -> None:
-        """Fetch a track every interval, or quickly while the library is small."""
+        """Fetch a track every interval, or quickly while the library is small.
+
+        Not quickly, though, if YouTube is refusing or there is nothing left to get.
+        """
         self.analyse_new()
         while not stop.is_set():
+            self._pressing_on = False
             try:
                 self.fetch_one()
                 self.analyse_new()
                 self._copy_new()
             except Exception:
                 log.exception("fetch failed")
-            starting = self._library.count() < self._starter_tracks
+            starting = self._pressing_on and self._library.count() < self._starter_tracks
             stop.wait(min(STARTER_PAUSE_SECONDS, self._interval) if starting else self._interval)
 
     def fetch_one(self) -> Track | None:
@@ -77,6 +82,7 @@ class Fetcher:
             log.warning("could not download %s: %s", video.id, e)
             self._library.record_failure(video, str(e))
             return None
+        self._pressing_on = True
 
         candidate = Track(video.id, video.title, file, probe_audio_duration(file))
         try:

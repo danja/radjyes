@@ -37,14 +37,18 @@ Settings are in `radjyes.toml`. Restart the station after changing them.
 
 ### Snippets
 
-Between whole tracks the station plays a burst of snippets: random parts of random
-tracks, of random lengths. About half are cut straight in, and the rest are blended
-quickly or faded in slowly. They start on a beat where the track has one, and avoid very
-quiet passages where possible.
+The station plays a minute or two of a track, and then a burst of snippets: random parts
+of random tracks, of random lengths. About half are cut straight in, and the rest are
+blended quickly or faded in slowly. They start on a beat where the track has one, and
+avoid very quiet passages where possible.
+
+`track_seconds` sets how much of a track to play between bursts. With `[0, 0]`, tracks are
+played whole.
 
 `burst_snippets` sets how many there are in a burst, and `snippet_seconds` how long they
-are. Set `whole_tracks` to `false` for nothing but snippets, or `burst_snippets` to
-`[0, 0]` for none.
+are. As it is, about a fifth of the time goes to the longer stretches. Set
+`whole_tracks` to `false` for nothing but snippets, or `burst_snippets` to `[0, 0]` for
+none.
 
 Some snippets are altered: reversed, played at half speed and an octave down, started with
 a stutter, or given an echo. The stutter and the echo keep time with the beat.
@@ -149,11 +153,21 @@ sudo loginctl enable-linger $USER
 Its settings are in `deploy/server.toml`, which turns downloading off. New tracks are
 noticed whenever the next one is chosen.
 
-At home, set where to copy to in `radjyes.toml`, and restart the station:
+At home, set where to copy to in `radjyes.toml`:
 
 ```toml
 copy_to = "server:radjyes/data/tracks"
 ```
+
+There is no need to run a station there too. This gathers tracks without playing them:
+
+```sh
+systemctl --user enable --now ~/github/radjyes/deploy/radjyes-gather.service
+journalctl --user -u radjyes-gather -f
+```
+
+Use either this or `radjyes.service`, not both, as each of them downloads. Only the
+machine at home needs restarting after changes to the settings for downloads.
 
 Each new track is then copied over SSH, which needs a key that works without a
 password. If the server can't be reached, it is tried again after the next download.
@@ -230,7 +244,7 @@ youtube -> fetcher -> checks -> library -> programme (selector, cues) -> mixer -
 | `loudness.py` | Measures loudness, and works out how much to adjust it      |
 | `library.py`  | Keeps the files and the database                            |
 | `selector.py` | Chooses the next track, favouring those not heard lately    |
-| `programme.py`| Decides what to play: whole tracks and bursts of snippets   |
+| `programme.py`| Decides what to play: tracks and bursts of snippets         |
 | `cues.py`     | Finds good snippets of a track                              |
 | `treatments.py`| Reverses, slows, stutters and echoes snippets              |
 | `transitions.py`| Makes the effects that lead from one track to the next    |
