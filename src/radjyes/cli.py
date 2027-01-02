@@ -17,7 +17,8 @@ from radjyes.loudness import measure_loudness
 from radjyes.mixer import DjMixer
 from radjyes.models import Analysis, Track
 from radjyes.music import IsMusic
-from radjyes.programme import BLEND_SECONDS, Programme
+from radjyes.popularity import ClickCounter, boosts
+from radjyes.programme import BLEND_SECONDS, EFFECT_SECONDS, Programme
 from radjyes.selector import RandomSelector
 from radjyes.station import Station
 from radjyes.web import WebServer
@@ -40,6 +41,7 @@ def main() -> None:
     commands.add_parser("copy", help="copy the library to the machine set in copy_to")
     commands.add_parser("recheck", help="check the library again, deleting what fails")
     commands.add_parser("rejected", help="list the videos that failed a check")
+    commands.add_parser("clicks", help="list the tracks whose links have been clicked")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -70,6 +72,8 @@ def main() -> None:
     elif args.command == "rejected":
         for video, reason in library.rejected():
             print(f"{video.url}  {video.title}: {reason}")
+    elif args.command == "clicks":
+        list_clicks(config, library)
     else:
         run_station(config, library, fetcher)
 
@@ -115,21 +119,18 @@ def make_fetcher(config: Config, library: Library) -> Fetcher:
 
 def make_programme(config: Config, library: Library) -> Programme:
     return Programme(
-        RandomSelector(library, config.max_tempo_change_percent / 100),
+        RandomSelector(library, config.max_tempo_change_percent / 100, config.click_boost),
         config.crossfade_seconds,
-        config.whole_tracks,
-        config.burst_snippets,
-        config.snippet_seconds,
-        config.treated_snippets,
-        config.layered_snippets,
+        config.piece_seconds,
+        config.treated_pieces,
+        config.layered_pieces,
         config.transition_effects,
-        config.track_seconds,
     )
 
 
 def make_mixer(config: Config) -> DjMixer:
     return DjMixer(
-        max(config.crossfade_seconds, BLEND_SECONDS),
+        max(config.crossfade_seconds, BLEND_SECONDS, *EFFECT_SECONDS),
         config.max_tempo_change_percent / 100,
         config.target_loudness or None,
     )
@@ -154,7 +155,10 @@ def run_station(config: Config, library: Library, fetcher: Fetcher) -> None:
             "listeners": hub.listener_count,
         }
 
-    server = WebServer((config.host, config.port), hub, status, config.max_listeners)
+    server = WebServer(
+        (config.host, config.port), hub, status, config.max_listeners,
+        ClickCounter(library, station).click,
+    )
     stop = stop_signal()
     on_air = threading.Thread(target=station.run, args=(stop,))
     on_air.start()
@@ -169,6 +173,16 @@ def run_station(config: Config, library: Library, fetcher: Fetcher) -> None:
     on_air.join()
     hub.close()
     server.shutdown()
+
+
+def list_clicks(config: Config, library: Library) -> None:
+    counts = library.play_and_click_counts()
+    boost = boosts(counts, config.click_boost)
+    print("clicks  plays  boost")
+    for track in sorted(library.tracks(), key=lambda t: counts[t.id][1], reverse=True):
+        plays, clicks = counts[track.id]
+        if clicks:
+            print(f"{clicks:6} {plays:6}  x{boost[track.id]:.1f}  {track.title}")
 
 
 def gather(fetcher: Fetcher) -> None:
@@ -189,4 +203,4 @@ def stop_signal() -> threading.Event:
 def describe(track: Track | None) -> dict | None:
     if track is None:
         return None
-    return {"title": track.title, "url": track.url, "duration": track.duration}
+    return {"id": track.id, "title": track.title, "url": track.url, "duration": track.duration}

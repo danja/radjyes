@@ -37,11 +37,17 @@ class Transition(Enum):
     LOOP_ROLL = "loop roll"
     CHOP = "chops"
     FREEZE = "freeze"
+    SCRATCH = "scratch"
+    ROLL_ECHO = "loop roll into dub echo"
+    STOP_ECHO = "tape stop into dub echo"
+    SPIN_ECHO = "backspin into dub echo"
 
     @property
     def blends(self) -> bool:
         """Whether it needs time with both tracks playing, rather than a cut."""
-        return self in (Transition.FILTER, Transition.BASS_SWAP, Transition.CHOP)
+        return self in (
+            Transition.FILTER, Transition.BASS_SWAP, Transition.CHOP, Transition.SCRATCH
+        )
 
     def apply(
         self, outgoing: np.ndarray, incoming: np.ndarray, beat: float
@@ -208,6 +214,39 @@ def _freeze(outgoing, incoming, beat):
     return frozen.astype(np.float32), incoming
 
 
+def _scratch(outgoing, incoming, beat):
+    """The new record is worked back and forth under the needle, and then let go."""
+    fade = len(incoming)
+    release = min(max(1, round(fade * 0.6 / _frames(beat))) * _frames(beat), fade)
+    time = np.arange(release)
+    # Two strokes to a beat, of varying reach, each starting from the same spot.
+    strokes = 2 * np.pi * time / _frames(beat / 2)
+    reaches = np.array([random.uniform(0.15, 0.4) for _ in range(release)[:: _frames(beat / 2)]])
+    reach = reaches[np.minimum(time // _frames(beat / 2), len(reaches) - 1)] * _frames(beat)
+    scratched = _read(incoming, reach * (1 - np.cos(strokes)) / 2)
+    scratched *= np.minimum(1, 4 * np.abs(np.sin(strokes)))[:, np.newaxis] * 0.8
+    worked = incoming.copy()
+    worked[:release] = scratched
+    worked[release : release + _frames(EDGE_SECONDS)] *= _ramp(
+        len(worked[release : release + _frames(EDGE_SECONDS)])
+    )
+    under = outgoing.copy()
+    after = under[len(outgoing) - fade + release :]
+    gone = min(_frames(beat), len(after))
+    after[:gone] *= _ramp(gone)[::-1]
+    after[gone:] = 0
+    return under, worked
+
+
+def _into_echo(effect):
+    """Whatever the effect leaves at the end goes round the tape loop."""
+
+    def both(outgoing, incoming, beat):
+        return _dub_echo(effect(outgoing, incoming, beat)[0], incoming, beat)
+
+    return both
+
+
 _EFFECTS = {
     Transition.DUB_ECHO: _dub_echo,
     Transition.FILTER: _filter,
@@ -217,6 +256,10 @@ _EFFECTS = {
     Transition.LOOP_ROLL: _loop_roll,
     Transition.CHOP: _chop,
     Transition.FREEZE: _freeze,
+    Transition.SCRATCH: _scratch,
+    Transition.ROLL_ECHO: _into_echo(_loop_roll),
+    Transition.STOP_ECHO: _into_echo(_tape_stop),
+    Transition.SPIN_ECHO: _into_echo(_backspin),
 }
 
 

@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from radjyes.audio import SAMPLE_RATE, decode
-from radjyes.cues import snippet
+from radjyes.cues import piece
 from radjyes.mixer import DjMixer, overlay
 from radjyes.models import BeatGrid, Track, Video
 from radjyes.programme import Programme
@@ -81,8 +81,8 @@ def test_echo_falls_between_the_beats(clicks):
 
 
 @pytest.mark.parametrize("treatment", [None, *Treatment])
-def test_treated_snippets_last_as_long_as_asked(clicks, treatment):
-    cue = snippet(clicks("a", 120, 20), 4, 0.5, treatment)
+def test_treated_pieces_last_as_long_as_asked(clicks, treatment):
+    cue = piece(clicks("a", 120, 20), 4, 0.5, treatment)
     extra = 1 if treatment is Treatment.STUTTER else 0  # two beats
     echo = 0.75 if treatment is Treatment.ECHO else 0
     assert len(play(cue)) / SAMPLE_RATE == pytest.approx(4.5 + extra + echo, abs=0.05)
@@ -91,8 +91,8 @@ def test_treated_snippets_last_as_long_as_asked(clicks, treatment):
 @pytest.mark.parametrize("treatment", [None, Treatment.STUTTER])
 def test_layers_keep_their_beats_together(clicks, treatment):
     for _ in range(3):
-        under = snippet(clicks("a", 120, 20), 6, 0, treatment)
-        over = snippet(clicks("b", 124, 20), 10, 0)
+        under = piece(clicks("a", 120, 20), 6, 0, treatment)
+        over = piece(clicks("b", 124, 20), 10, 0)
         layered = replace(under, layer=over)
         alone = play(under, max_tempo_change=0.06)
         both = play(layered, max_tempo_change=0.06)
@@ -112,26 +112,22 @@ def test_overlay_lasts_as_long_as_the_first():
     assert np.frombuffer(long_over, "<f4").tolist() == [0.75] * 8
 
 
-def test_programme_treats_and_layers_some_snippets(library, make_tone):
+def test_programme_treats_and_layers_some_pieces(library, make_tone):
     for id in "abcd":
         library.add(Video(id, id), make_tone(f"{id}.wav", 3), 3)
-    options = {"whole_tracks": False, "snippet_seconds": (0.5, 1)}
     some = Programme(
-        RandomSelector(library), 0.2, treated_snippets=0.5, layered_snippets=0.5, **options
+        RandomSelector(library), 0.2, (0.5, 1), treated_pieces=0.5, layered_pieces=0.5
     )
     cues = [some.next_cue() for _ in range(80)]
     assert {cue.treatment for cue in cues} == {None, *Treatment}
     layered = [cue for cue in cues if cue.layer]
     assert 20 < len(layered) < 60
     assert all(cue.layer.track != cue.track for cue in layered)
-    plain = Programme(RandomSelector(library), 0.2, **options)
+    plain = Programme(RandomSelector(library), 0.2, (0.5, 1))
     assert not any(c.treatment or c.layer for c in (plain.next_cue() for _ in range(20)))
 
 
 def test_nothing_is_layered_on_the_only_track(library, make_tone):
     library.add(Video("a", "a"), make_tone("a.wav", 3), 3)
-    only = Programme(
-        RandomSelector(library), 0.2, whole_tracks=False, snippet_seconds=(0.5, 1),
-        layered_snippets=1,
-    )
+    only = Programme(RandomSelector(library), 0.2, (0.5, 1), layered_pieces=1)
     assert only.next_cue().layer is None

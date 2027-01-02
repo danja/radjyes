@@ -3,10 +3,14 @@
 Radio [@djayers](https://www.youtube.com/@djayers): a web radio station that plays
 audio from a YouTube channel.
 
-Every 15 minutes it picks a random video that it doesn't already have and
-downloads the audio with yt-dlp. Meanwhile it plays the downloaded tracks as one
-continuous MP3 stream, each fading into the next, so everybody listening hears the
-same thing at the same time.
+It downloads videos in random order with yt-dlp, and keeps the audio of the ones that
+sound like music. From those it makes one continuous MP3 stream: pieces of tracks, from a
+few seconds to a few minutes long, mixed in time with each other and joined with dub
+echoes, filter sweeps, scratches and so on. Everybody listening hears the same thing at
+the same time.
+
+Listen at <https://danny.ayers.name/radio/>. The source is at
+<https://github.com/danja/radjyes>, which the player page links to at the bottom.
 
 ## Running
 
@@ -26,6 +30,7 @@ Then open <http://127.0.0.1:8090/>. The first track takes a few seconds to arriv
 | `/`           | Player page                                        |
 | `/stream.mp3` | The stream itself, for VLC and the like            |
 | `/api/status` | Now playing, history, library size, listener count |
+| `/api/click`  | Where the page reports clicks on its links         |
 
 To stock up the library by hand, for instance with 20 tracks:
 
@@ -35,27 +40,23 @@ uv run radjyes fetch 20
 
 Settings are in `radjyes.toml`. Restart the station after changing them.
 
-### Snippets
+### Pieces
 
-The station plays a minute or two of a track, and then a burst of snippets: random parts
-of random tracks, of random lengths. About half are cut straight in, and the rest are
-blended quickly or faded in slowly. They start on a beat where the track has one, and
-avoid very quiet passages where possible.
+The station plays pieces of tracks, from random places in them, one after another. They
+last from a few seconds to a few minutes, with no pattern to it. About half are under 15
+seconds, and one in six is over a minute. `piece_seconds` sets the shortest and the
+longest.
 
-`track_seconds` sets how much of a track to play between bursts. With `[0, 0]`, tracks are
-played whole.
+About half are cut straight in, and the rest are blended quickly or faded in slowly. They
+start on a beat where the track has one, and avoid starting or ending with a very quiet
+passage where possible. Each comes from a track that hasn't been heard for a while.
 
-`burst_snippets` sets how many there are in a burst, and `snippet_seconds` how long they
-are. As it is, about a fifth of the time goes to the longer stretches. Set
-`whole_tracks` to `false` for nothing but snippets, or `burst_snippets` to `[0, 0]` for
-none.
-
-Some snippets are altered: reversed, played at half speed and an octave down, started with
-a stutter, or given an echo. The stutter and the echo keep time with the beat.
-`treated_snippets` sets how many, from `0` to `1`. Some also have a snippet of another
-track playing on top, with the beats together where the tempos allow.
-`layered_snippets` sets how many of those there are. The player page names only the first
-of the two.
+Some pieces of up to 30 seconds are altered: reversed, played at half speed and an octave
+down, started with a stutter, or given an echo. The stutter and the echo keep time with
+the beat. `treated_pieces` sets how many, from `0` to `1`. Some also have a piece of
+another track playing on top, with the beats together where the tempos allow.
+`layered_pieces` sets how many of those there are. The player page names only the first of
+the two.
 
 On a server, all of these are in `deploy/server.toml`.
 
@@ -75,16 +76,37 @@ with the next one's if that has none.
 | Loop roll    | The same scrap repeats, shorter and shorter                        |
 | Chops        | The crossfader is thrown from side to side                         |
 | Freeze       | The last moment becomes a drone, and dissolves over the next track |
+| Scratch      | The next record is scratched in time, and then let go              |
 
-Dub echoes and filter sweeps come up twice as often as the others. To change that, see
+The tape stop, backspin and loop roll can also be thrown into the dub echo.
+
+The same one never comes up twice running. Dub echoes and filter sweeps come up twice as
+often as the others. To change that, see
 `TRANSITION_WEIGHTS` in `programme.py`.
+
+### Clicks
+
+When somebody clicks the link to a track on the page, the station counts it. Tracks that
+get more clicks than is usual for the number of times they have been played are played
+more often. This builds up gradually, to at most `click_boost` times as often. Tracks
+without any clicks still get their turn.
+
+To see the scores on the server:
+
+```sh
+ssh server 'cd radjyes && .venv/bin/radjyes --config deploy/server.toml clicks'
+```
+
+Clicks are kept in `data/library.db`, with the time and which part of the track was
+heard, but nothing about who clicked. Only tracks that the page is showing are counted,
+and each of them at most once a minute.
 
 ### Beat matching
 
 Each track is analysed for a steady tempo. Where the next track's tempo is within 6%
 of the current one (or of half or double it), it is played at the current tempo and
 the beats are lined up during the crossfade. Over the next 20 seconds it eases back to
-its own tempo. Snippets are over too soon for that, so they keep the tempo they
+its own tempo. Short pieces are over too soon for that, so they keep the tempo they
 came in with. Tracks that don't match are crossfaded as they are, and the choice of the
 next track leans towards ones that do.
 
@@ -244,9 +266,10 @@ youtube -> fetcher -> checks -> library -> programme (selector, cues) -> mixer -
 | `loudness.py` | Measures loudness, and works out how much to adjust it      |
 | `library.py`  | Keeps the files and the database                            |
 | `selector.py` | Chooses the next track, favouring those not heard lately    |
-| `programme.py`| Decides what to play: tracks and bursts of snippets         |
-| `cues.py`     | Finds good snippets of a track                              |
-| `treatments.py`| Reverses, slows, stutters and echoes snippets              |
+| `popularity.py`| Counts clicks, and works out how much to favour tracks    |
+| `programme.py`| Decides what to play, and for how long                      |
+| `cues.py`     | Finds good pieces of a track                                |
+| `treatments.py`| Reverses, slows, stutters and echoes pieces                |
 | `transitions.py`| Makes the effects that lead from one track to the next    |
 | `tempo.py`    | Describes how a track's speed changes as it plays           |
 | `mixer.py`    | Beat matches and crossfades tracks into continuous audio    |
@@ -270,7 +293,7 @@ audio, all of it 48 kHz stereo 32 bit float.
 **Another transition effect.** Add it to `Transition` in `transitions.py`. It gets the end
 of one track and the start of the next as arrays of samples.
 
-**Another treatment for snippets.** Add it to `Treatment` in `treatments.py`, as ffmpeg
+**Another treatment for pieces.** Add it to `Treatment` in `treatments.py`, as ffmpeg
 filters. The programme picks from all that are there.
 
 **Another kind of programme.** See `programme.py`, which yields cues: a track, which part

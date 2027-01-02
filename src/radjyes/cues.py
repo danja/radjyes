@@ -11,7 +11,8 @@ from radjyes.transitions import Transition
 from radjyes.treatments import Treatment
 
 ATTEMPTS = 5
-CHECK_SECONDS = 20  # of the start, as longer ones take a while to read
+# Of either end, where the transitions are. Long pieces take a while to read in full.
+CHECK_SECONDS = 10
 QUIET_DBFS = -45
 QUIET_BELOW_TRACK_DB = 20
 # Start this long before a beat, so as not to miss the front of it.
@@ -31,7 +32,7 @@ class Cue:
     layer: "Cue | None" = None  # to play on top, for no longer than this one
 
 
-def snippet(
+def piece(
     track: Track, seconds: float, fade_seconds: float, treatment: Treatment | None = None
 ) -> Cue:
     """A random part of the track, avoiding quiet passages if it can.
@@ -52,9 +53,12 @@ def snippet(
     for _ in range(ATTEMPTS):
         start = _on_beat(track, random.uniform(0, track.duration - seconds))
         cue = Cue(track, start, seconds, fade_seconds, treatment=treatment)
-        level = quietest_second(
-            b"".join(decode(track.path, start, min(seconds, CHECK_SECONDS)))
-        )
+        if seconds <= 2 * CHECK_SECONDS:
+            checks = [(start, seconds)]
+        else:
+            last = start + seconds - CHECK_SECONDS
+            checks = [(start, CHECK_SECONDS), (last, CHECK_SECONDS)]
+        level = min(quietest_second(b"".join(decode(track.path, *part))) for part in checks)
         if best is None or level > best_level:
             best, best_level = cue, level
         if level >= quiet:

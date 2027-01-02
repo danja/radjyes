@@ -13,7 +13,9 @@
   button { font: inherit; padding: .6rem 1.6rem; cursor: pointer; }
   h2 { font-size: 1rem; margin: 2rem 0 .5rem; }
   ol { margin: 0; padding-left: 1.5rem; }
-  #info { opacity: .7; margin-top: 2rem; }
+  #info, footer { opacity: .7; }
+  #info { margin-top: 2rem; }
+  footer { margin-top: .5rem; }
 </style>
 </head>
 <body>
@@ -24,10 +26,12 @@
 <h2>Recently played</h2>
 <ol id="history"></ol>
 <div id="info"></div>
+<footer><a href="https://github.com/danja/radjyes" target="_blank" rel="noopener">Source code on GitHub</a></footer>
 <script>
 const $ = id => document.getElementById(id);
 const audio = new Audio();
 let wanted = false;
+let shown = "";
 
 // Live audio: always reconnect rather than resuming from a stale buffer.
 function play() {
@@ -52,12 +56,19 @@ if ("mediaSession" in navigator) {
   navigator.mediaSession.setActionHandler("pause", stop);
 }
 
+// Count a click on a link. The link itself works as ever, whatever becomes of this.
+function count(track) {
+  fetch("api/click?id=" + encodeURIComponent(track.id), { keepalive: true, cache: "no-store" })
+    .catch(() => {});
+}
 function link(track) {
   const a = document.createElement("a");
   a.href = track.url;
   a.target = "_blank";
   a.rel = "noopener";
   a.textContent = track.title;
+  a.addEventListener("click", () => count(track));
+  a.addEventListener("auxclick", event => { if (event.button === 1) count(track); });
   return a;
 }
 async function refresh() {
@@ -72,11 +83,16 @@ async function refresh() {
       if ("mediaSession" in navigator)
         navigator.mediaSession.metadata = new MediaMetadata({ title: now.title, artist: "djayers" });
     }
-    $("history").replaceChildren(...status.history.map(track => {
-      const li = document.createElement("li");
-      li.append(link(track));
-      return li;
-    }));
+    // Only when it changes, as a link replaced while being clicked would miss the click.
+    const played = JSON.stringify(status.history);
+    if (played !== shown) {
+      shown = played;
+      $("history").replaceChildren(...status.history.map(track => {
+        const li = document.createElement("li");
+        li.append(link(track));
+        return li;
+      }));
+    }
     $("info").textContent = `${status.library_size} tracks in the library, listening now: ${status.listeners}`;
   } catch {
     $("now").textContent = "Off air";

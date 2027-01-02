@@ -27,24 +27,21 @@ accept = ["UP6oVl9cxYc"]  # 2026-08-29 (junction)
 
 # How long each track takes to fade into the next. 0 joins them end to end.
 crossfade_seconds = 4
-# How much of a track to play before the next burst of snippets, in seconds: the least and
-# the most. Shorter tracks are played whole. [0, 0] to play all of every track.
-track_seconds = [60, 120]
-# Between those, play a burst of snippets from random places in random tracks.
-# This is the fewest and the most of them. [0, 0] for none. With these settings, about a
-# fifth of the time goes to the longer stretches above and the rest to snippets.
-burst_snippets = [30, 50]
-# The shortest and the longest, in seconds.
-snippet_seconds = [3, 15]
-# How many snippets to reverse, slow to half speed, stutter or echo. 0 for none of them,
-# 0.5 for half and 1 for all.
-treated_snippets = 0.3
-# How many snippets to play another one on top of.
-layered_snippets = 0.25
-# How many transitions to use an effect for, such as a dub echo or a filter sweep.
-transition_effects = 0.3
-# Set this to false to play nothing but snippets.
-whole_tracks = true
+# The station plays pieces of tracks, from random places in them. These are the shortest
+# and the longest, in seconds. The longer the rarer: about half are under 15 seconds, and
+# one in six is over a minute. A track that is shorter than its piece is played whole.
+piece_seconds = [3, 180]
+# How many of the pieces up to 30 seconds long to reverse, slow to half speed, stutter or
+# echo. 0 for none of them, 0.5 for half and 1 for all.
+treated_pieces = 0.3
+# How many of those to play another one on top of.
+layered_pieces = 0.25
+# How many transitions to use an effect for, such as a dub echo or a filter sweep. The
+# rest are plain cuts and fades.
+transition_effects = 0.8
+# Tracks whose links are clicked on the page are played more often: up to this many times
+# as often as the others. 1 ignores the clicks, though they are still counted.
+click_boost = 4
 # How loud to make every track, in LUFS. Nearer 0 is louder, but quiet tracks can only
 # be turned up so far before their peaks suffer. 0 leaves every track as it is.
 target_loudness = -18

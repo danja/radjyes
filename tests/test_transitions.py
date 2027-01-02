@@ -8,7 +8,7 @@ from radjyes.audio import BYTES_PER_SECOND, SAMPLE_RATE
 from radjyes.cues import Cue
 from radjyes.mixer import DjMixer, join
 from radjyes.models import Track, Video
-from radjyes.programme import BLEND_SECONDS, CUT_SECONDS, Programme
+from radjyes.programme import CUT_SECONDS, EFFECT_SECONDS, Programme
 from radjyes.selector import RandomSelector
 from radjyes.transitions import Transition, soft_clip
 
@@ -155,6 +155,24 @@ def test_freeze_holds_the_last_note():
     assert 0.02 < np.abs(later).max() < 0.5
 
 
+def test_scratch_lets_go_in_time():
+    out, into = Transition.SCRATCH.apply(tone(100, 5), tone(440, 4), BEAT)
+    # Let go after five beats, and then exactly where it would have been.
+    assert part(into, 2.51, 4) == pytest.approx(part(tone(440, 4), 2.51, 4))
+    scratching, straight = part(into, 0, 2.5), part(tone(440, 4), 0, 2.5)
+    assert power(scratching) > 0.1 * power(straight)
+    assert power(scratching, 430, 450) < 0.3 * power(straight, 430, 450)
+    # The old one plays on underneath until then, and is gone a beat later.
+    assert part(out, 0, 3.5) == pytest.approx(part(tone(100, 5), 0, 3.5))
+    assert np.abs(part(out, 4.01, 5)).max() == 0
+
+
+@pytest.mark.parametrize("kind", [Transition.ROLL_ECHO, Transition.STOP_ECHO, Transition.SPIN_ECHO])
+def test_effects_thrown_into_the_echo_ring_on(kind):
+    out, _ = kind.apply(noise(4), noise(0.02, seed=1), BEAT)
+    assert 1e-9 < power(part(out, 5, 5.5)) < power(part(out, 4.1, 4.6)) < power(part(out, 2, 2.5))
+
+
 def test_soft_clip_only_touches_peaks():
     samples = np.array([-3, -0.8, 0, 0.5, 0.85, 0.9, 2], np.float32)
     clipped = soft_clip(samples)
@@ -185,17 +203,15 @@ def test_programme_uses_effects_for_some(library, make_tone):
         library.add(Video(id, id), make_tone(f"{id}.wav", 3), 3)
 
     def cues(share, count):
-        station = Programme(
-            RandomSelector(library), 1, burst_snippets=(2, 4), snippet_seconds=(0.5, 1),
-            transition_effects=share,
-        )
+        station = Programme(RandomSelector(library), 1, (0.5, 1), transition_effects=share)
         return [station.next_cue() for _ in range(count)]
 
-    some = cues(0.5, 150)
+    some = cues(0.8, 200)
     assert {cue.transition for cue in some} == {None, *Transition}
     for cue in some:
         if cue.transition:
-            assert cue.fade_seconds == (1 if cue.transition.blends else CUT_SECONDS)
-    assert any(cue.transition for cue in some if cue.seconds is None)
+            shortest, longest = EFFECT_SECONDS if cue.transition.blends else (CUT_SECONDS,) * 2
+            assert shortest <= cue.fade_seconds <= longest
+    effects = [cue.transition for cue in some if cue.transition]
+    assert all(a != b for a, b in itertools.pairwise(effects))
     assert not any(cue.transition for cue in cues(0, 20))
-    assert BLEND_SECONDS < 1

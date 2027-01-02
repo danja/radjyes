@@ -1,15 +1,21 @@
-"""Decides what the station plays: tracks, and bursts of snippets between."""
+"""Decides what the station plays: pieces of tracks, of all sorts of lengths."""
 
 import random
 from dataclasses import replace
 
-from radjyes.cues import Cue, snippet
+from radjyes.cues import Cue, piece
 from radjyes.selector import RandomSelector
 from radjyes.transitions import Transition
 from radjyes.treatments import Treatment
 
 CUT_SECONDS = 0.02  # just enough not to click
 BLEND_SECONDS = 0.5
+EFFECT_SECONDS = (4, 8)  # for the effects that have both tracks playing
+# How much to favour short pieces. Near 0, there are as many from 5 to 10 seconds as from
+# 50 to 100. At 1, there are ten times as many.
+LENGTH_SKEW = 0.25
+# Longer pieces are played as they are, without treatments or layers.
+LONGEST_ALTERED = 30  # seconds
 TRANSITION_WEIGHTS = {Transition.DUB_ECHO: 2, Transition.FILTER: 2}  # 1 for the others
 
 
@@ -18,76 +24,59 @@ class Programme:
         self,
         selector: RandomSelector,
         crossfade_seconds: float,
-        whole_tracks: bool = True,
-        burst_snippets: tuple[int, int] = (0, 0),
-        snippet_seconds: tuple[float, float] = (3, 15),
-        treated_snippets: float = 0,
-        layered_snippets: float = 0,
+        piece_seconds: tuple[float, float],
+        treated_pieces: float = 0,
+        layered_pieces: float = 0,
         transition_effects: float = 0,
-        track_seconds: tuple[float, float] = (0, 0),
     ):
         """
-        whole_tracks: False for nothing but snippets.
-        burst_snippets: fewest and most to play after each whole track.
-        snippet_seconds: shortest and longest.
-        treated_snippets: how many to reverse, slow down and so on, from 0 to 1.
-        layered_snippets: how many to play another on top of, from 0 to 1.
+        piece_seconds: shortest and longest.
+        treated_pieces: how many to reverse, slow down and so on, from 0 to 1.
+        layered_pieces: how many to play another on top of, from 0 to 1.
         transition_effects: how many transitions to use an effect for, from 0 to 1.
-        track_seconds: how much of a track to play between bursts, at the least and the
-            most. (0, 0) for all of it.
         """
         self._selector = selector
         self._crossfade_seconds = crossfade_seconds
-        self._whole_tracks = whole_tracks
-        self._burst_snippets = burst_snippets
-        self._snippet_seconds = snippet_seconds
-        self._treated_snippets = treated_snippets
-        self._layered_snippets = layered_snippets
+        self._piece_seconds = piece_seconds
+        self._treated_pieces = treated_pieces
+        self._layered_pieces = layered_pieces
         self._transition_effects = transition_effects
-        self._track_seconds = track_seconds
-        self._snippets_left = 0
+        self._last_effect: Transition | None = None  # so as not to repeat it
 
     def next_cue(self, bpm: float | None = None) -> Cue | None:
         """bpm: the tempo now playing, if it has one."""
-        cue = self._next_plain_cue(bpm)
-        if cue is None or random.random() >= self._transition_effects:
-            return cue
-        kinds = list(Transition)
-        weights = [TRANSITION_WEIGHTS.get(kind, 1) for kind in kinds]
-        kind = random.choices(kinds, weights)[0]
-        fade = max(self._crossfade_seconds, BLEND_SECONDS) if kind.blends else CUT_SECONDS
-        return replace(cue, transition=kind, fade_seconds=fade)
-
-    def _next_plain_cue(self, bpm: float | None) -> Cue | None:
-        if self._snippets_left or not self._whole_tracks:
-            self._snippets_left = max(0, self._snippets_left - 1)
-            return self._snippet(bpm)
         track = self._selector.next_track(bpm)
         if track is None:
             return None
-        self._snippets_left = random.randint(*self._burst_snippets)
-        if self._track_seconds[1]:
-            seconds = random.uniform(*self._track_seconds)
-            return snippet(track, seconds, self._crossfade_seconds)
-        return Cue(track, fade_seconds=self._crossfade_seconds)
-
-    def _snippet(self, bpm: float | None) -> Cue | None:
-        track = self._selector.snippet_track(bpm)
-        if track is None:
-            return None
-        fades = (CUT_SECONDS, BLEND_SECONDS, self._crossfade_seconds)
-        fade = random.choices(fades, weights=(2, 1, 1))[0]
-        seconds = random.uniform(*self._snippet_seconds)
-        cue = snippet(track, seconds, fade, self._treatment())
-        if random.random() < self._layered_snippets:
+        seconds = self._length()
+        transition, fade = self._way_in()
+        if seconds > LONGEST_ALTERED:
+            return replace(piece(track, seconds, fade), transition=transition)
+        cue = piece(track, seconds, fade, self._treatment())
+        if random.random() < self._layered_pieces:
             other = self._selector.layer_track(track.beats.bpm if track.beats else None)
             if other:
                 # Longer, so as to last whatever happens to the tempo of either.
-                layer = snippet(other, seconds * 1.2 + 3, fade, self._treatment())
+                layer = piece(other, seconds * 1.2 + 3, fade, self._treatment())
                 cue = replace(cue, layer=layer)
-        return cue
+        return replace(cue, transition=transition)
+
+    def _way_in(self) -> tuple[Transition | None, float]:
+        """An effect, or None for a plain cut or fade, and how long to overlap for."""
+        if random.random() >= self._transition_effects:
+            fades = (CUT_SECONDS, BLEND_SECONDS, self._crossfade_seconds)
+            return None, random.choices(fades, weights=(2, 1, 1))[0]
+        kinds = [kind for kind in Transition if kind != self._last_effect]
+        weights = [TRANSITION_WEIGHTS.get(kind, 1) for kind in kinds]
+        kind = self._last_effect = random.choices(kinds, weights)[0]
+        return kind, random.uniform(*EFFECT_SECONDS) if kind.blends else CUT_SECONDS
+
+    def _length(self) -> float:
+        """Any length, but the longer the rarer, or they would take up most of the time."""
+        shortest, longest = (seconds**-LENGTH_SKEW for seconds in self._piece_seconds)
+        return random.uniform(longest, shortest) ** (-1 / LENGTH_SKEW)
 
     def _treatment(self) -> Treatment | None:
-        if random.random() < self._treated_snippets:
+        if random.random() < self._treated_pieces:
             return random.choice(list(Treatment))
         return None

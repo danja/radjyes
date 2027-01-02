@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from radjyes.audio import BYTES_PER_SECOND
-from radjyes.cues import LEAD_SECONDS, Cue, snippet
+from radjyes.cues import LEAD_SECONDS, Cue, piece
 from radjyes.hub import Hub
 from radjyes.mixer import DjMixer, join
 from radjyes.models import BeatGrid, Track, Video
@@ -103,26 +103,26 @@ def test_crossfade_goes_from_one_to_the_other_without_a_dip():
     assert levels == pytest.approx(0.1, rel=0.05)
 
 
-def test_snippets_have_the_right_length_and_vary(tones):
-    cues = [snippet(tones[0], 1, 0.5) for _ in range(5)]
+def test_pieces_have_the_right_length_and_vary(tones):
+    cues = [piece(tones[0], 1, 0.5) for _ in range(5)]
     assert len({cue.start for cue in cues}) == 5
     assert all(0 <= cue.start <= 1.5 and cue.seconds == 1.5 for cue in cues)
 
 
-def test_short_tracks_are_their_own_snippets(tones):
-    assert snippet(tones[0], 10, 0.5) == Cue(tones[0], fade_seconds=0.5)
+def test_short_tracks_are_their_own_pieces(tones):
+    assert piece(tones[0], 10, 0.5) == Cue(tones[0], fade_seconds=0.5)
 
 
-def test_snippets_fit_the_beat(tones):
+def test_pieces_fit_the_beat(tones):
     track = replace(tones[0], beats=BeatGrid(120, 0.2))
     for _ in range(10):
-        cue = snippet(track, 1.1, 0)
+        cue = piece(track, 1.1, 0)
         assert cue.seconds == 1
         beat = (cue.start + LEAD_SECONDS - 0.2) / 0.5
         assert cue.start >= 0 and beat == pytest.approx(round(beat))
 
 
-def test_snippets_avoid_silence(tmp_path):
+def test_pieces_avoid_silence(tmp_path):
     path = tmp_path / "late.wav"  # nine seconds of silence, then eleven of tone
     subprocess.run(
         ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=11",
@@ -130,47 +130,60 @@ def test_snippets_avoid_silence(tmp_path):
         check=True,
     )
     random.seed(1)
-    starts = [snippet(Track("l", "L", path, 20), 2, 0).start for _ in range(10)]
+    starts = [piece(Track("l", "L", path, 20), 2, 0).start for _ in range(10)]
     # None has a whole second of silence. By chance alone, four or five would.
     assert min(starts) >= 8
 
 
-def programme(library, make_tone, **options):
+def test_long_pieces_avoid_ending_in_silence(tmp_path):
+    path = tmp_path / "early.wav"  # fifty seconds of tone, then ten of silence
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=50",
+         "-af", "apad=pad_dur=10", str(path)],
+        check=True,
+    )
+    random.seed(1)
+    ends = [piece(Track("e", "E", path, 60), 30, 0).start + 30 for _ in range(10)]
+    # By chance alone, about a third would run into it.
+    assert max(ends) <= 51
+
+
+def test_programme_mixes_pieces_of_all_lengths(library, make_tone):
     for id in "abcd":
-        library.add(Video(id, id), make_tone(f"{id}.wav", 3), 3)
-    return Programme(RandomSelector(library), 1, snippet_seconds=(0.5, 1), **options)
-
-
-def test_programme_plays_bursts_between_whole_tracks(library, make_tone):
-    station = programme(library, make_tone, burst_snippets=(2, 4))
-    cues = [station.next_cue() for _ in range(60)]
-    assert cues[0].seconds is None
-    bursts = "".join("-" if cue.seconds else "W" for cue in cues).split("W")[1:-1]
-    assert {len(burst) for burst in bursts} == {2, 3, 4}
+        library.add(Video(id, id), make_tone(f"{id}.opus", 200), 200)
+    random.seed(1)
+    station = Programme(RandomSelector(library), 4, (3, 180))
+    cues = [station.next_cue() for _ in range(150)]
+    lengths = [cue.seconds - cue.fade_seconds for cue in cues]
+    assert all(3 <= length <= 180 for length in lengths)
+    # A fair share of every kind, in no particular order.
+    shares = [
+        sum(low <= length < high for length in lengths) / len(lengths)
+        for low, high in ((3, 10), (10, 30), (30, 60), (60, 181))
+    ]
+    assert shares == pytest.approx([0.41, 0.28, 0.14, 0.18], abs=0.1)
+    long = [length > 60 for length in lengths]
+    assert max(len(list(run)) for kind, run in itertools.groupby(long) if not kind) < 40
     assert all(a.track != b.track for a, b in itertools.pairwise(cues))
-    assert len({cue.fade_seconds for cue in cues if cue.seconds}) == 3
-    # Snippets don't use up a track's turn to be played whole.
-    whole = [cue.track.id for cue in cues if cue.seconds is None]
-    assert set(whole[:8]) == set("abcd")
+    assert {cue.track.id for cue in cues[:12]} == set("abcd")
+    assert {cue.fade_seconds for cue in cues} == {0.02, 0.5, 4}
 
 
-def test_programme_of_only_snippets_or_only_tracks(library, make_tone):
-    snippets = programme(library, make_tone, whole_tracks=False)
-    assert all(snippets.next_cue().seconds for _ in range(10))
-    tracks = Programme(RandomSelector(library), 1)
-    assert not any(tracks.next_cue().seconds for _ in range(10))
-
-
-def test_programme_can_play_only_part_of_each_track(library, make_tone):
-    station = programme(library, make_tone, burst_snippets=(1, 1), track_seconds=(1.2, 1.5))
+def test_programme_leaves_long_pieces_as_they_are(library, make_tone):
+    for id in "ab":
+        library.add(Video(id, id), make_tone(f"{id}.opus", 100), 100)
+    station = Programme(
+        RandomSelector(library), 0.5, (10, 90), treated_pieces=1, layered_pieces=1
+    )
     cues = [station.next_cue() for _ in range(40)]
-    assert all(2.2 <= cue.seconds <= 2.5 for cue in cues[::2])  # with a fade of 1
-    assert len({cue.start for cue in cues[::2]}) > 10
-    assert {cue.track.id for cue in cues[:16:2]} == set("abcd")
+    long = [cue for cue in cues if cue.seconds > 32]
+    assert 5 < len(long) < 35
+    assert not any(cue.treatment or cue.layer for cue in long)
+    assert all(cue.treatment and cue.layer for cue in cues if cue.seconds < 30)
 
 
 def test_programme_waits_for_an_empty_library(library):
-    station = Programme(RandomSelector(library), 1, burst_snippets=(2, 2))
+    station = Programme(RandomSelector(library), 1, (1, 2))
     assert [station.next_cue() for _ in range(3)] == [None] * 3
 
 

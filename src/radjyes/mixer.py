@@ -47,6 +47,7 @@ class Block:
 
     pcm: bytes
     track: Track | None
+    start: float = 0  # where in the track the piece that this belongs to began
 
 
 class Mixer(Protocol):
@@ -90,7 +91,7 @@ class DjMixer:
             deck = self._load_layers(cue, bpm) if cue else None
             head = deck.read_head() if deck else b""
             if not head:
-                yield from _blocks(ringing.over(tail), last and last.track)
+                yield from _blocks(ringing.over(tail), last)
                 yield Block(ringing.over(silence(1)), None)
                 tail, last = b"", None
                 continue
@@ -106,15 +107,15 @@ class DjMixer:
             joined = ringing.over(joined)
             ringing.add(rest)
             middle = start + fade // BYTES_PER_FRAME // 2 * BYTES_PER_FRAME
-            yield from _blocks(joined[:middle], last and last.track)
-            yield from _blocks(joined[middle:], deck.track)
+            yield from _blocks(joined[:middle], last)
+            yield from _blocks(joined[middle:], deck)
 
             held = bytearray(head[fade:])
             while pcm := deck.read():
                 held += pcm
                 ready = len(held) - self._hold_bytes
                 if ready > 0:
-                    yield from _blocks(ringing.over(bytes(held[:ready])), deck.track)
+                    yield from _blocks(ringing.over(bytes(held[:ready])), deck)
                     del held[:ready]
             tail, last = bytes(held), deck
 
@@ -122,7 +123,7 @@ class DjMixer:
         if cue.layer is None:
             return self._load(cue, bpm)
         deck = self._load(cue, bpm, layered=True)
-        # Snippets start on a beat, so at the same tempo the beats stay together.
+        # Pieces start on a beat, so at the same tempo the beats stay together.
         layer = self._load(cue.layer, deck.beats_in and deck.beats_in.bpm, layered=True)
         deck.pcm = overlay(deck.pcm, layer.pcm)
         return deck
@@ -181,6 +182,7 @@ class DjMixer:
             beats_in,
             beats_out,
             matched,
+            cue.start,
         )
 
 
@@ -194,6 +196,7 @@ class _Deck:
     beats_in: BeatGrid | None  # while fading in
     beats_out: BeatGrid | None  # while fading out
     matched: bool  # its tempo fits the track before
+    start: float  # in the track's own time
     bytes_read: int = 0
 
     def read(self) -> bytes:
@@ -283,7 +286,8 @@ def _samples(pcm: bytes) -> np.ndarray:
     return np.frombuffer(pcm, dtype="<f4").reshape(-1, CHANNELS)
 
 
-def _blocks(pcm: bytes, track: Track | None) -> Iterator[Block]:
+def _blocks(pcm: bytes, deck: _Deck | None) -> Iterator[Block]:
     """Small pieces, to keep the flow to listeners steady."""
     for start in range(0, len(pcm), BLOCK_BYTES):
-        yield Block(pcm[start : start + BLOCK_BYTES], track)
+        block = pcm[start : start + BLOCK_BYTES]
+        yield Block(block, deck.track, deck.start) if deck else Block(block, None)

@@ -1,4 +1,4 @@
-"""Ways to alter the sound of a snippet, done by ffmpeg as it is decoded."""
+"""Ways to alter the sound of a piece, done by ffmpeg as it is decoded."""
 
 from enum import Enum
 

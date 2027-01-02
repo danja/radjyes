@@ -46,6 +46,18 @@ CREATE TABLE IF NOT EXISTS skipped (
     rejected INTEGER NOT NULL,
     at       REAL NOT NULL
 );
+-- How many pieces of each track have been played, since this began to be counted.
+CREATE TABLE IF NOT EXISTS plays (
+    id    TEXT PRIMARY KEY,
+    count INTEGER NOT NULL
+);
+-- Clicks on links to tracks. Nothing about who made them.
+CREATE TABLE IF NOT EXISTS clicks (
+    id      TEXT NOT NULL,
+    at      REAL NOT NULL,
+    start   REAL NOT NULL,  -- where in the track the piece that was heard began
+    elapsed REAL            -- how long it had been playing, if it still was
+);
 """
 
 
@@ -176,6 +188,27 @@ class Library:
 
     def mark_played(self, track: Track) -> None:
         self._write("UPDATE tracks SET last_played = ? WHERE id = ?", (time.time(), track.id))
+        self._write(
+            "INSERT INTO plays (id, count) VALUES (?, 1)"
+            " ON CONFLICT (id) DO UPDATE SET count = count + 1",
+            (track.id,),
+        )
+
+    def record_click(self, track: Track, start: float, elapsed: float | None) -> None:
+        """start, elapsed: in seconds, for the piece of it that was heard."""
+        self._write(
+            "INSERT INTO clicks (id, at, start, elapsed) VALUES (?, ?, ?, ?)",
+            (track.id, time.time(), start, elapsed),
+        )
+
+    def play_and_click_counts(self) -> dict[str, tuple[int, int]]:
+        """For each track by id."""
+        rows = self._read(
+            "SELECT id, COALESCE(plays.count, 0) AS plays,"
+            " (SELECT COUNT(*) FROM clicks WHERE clicks.id = tracks.id) AS clicks"
+            " FROM tracks LEFT JOIN plays USING (id)"
+        )
+        return {row["id"]: (row["plays"], row["clicks"]) for row in rows}
 
     def close(self) -> None:
         with self._lock:
